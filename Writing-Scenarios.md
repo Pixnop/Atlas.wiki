@@ -65,6 +65,8 @@ game thread.
 | `ExecuteCommand(command)` | Action | Runs a server console command, e.g. `"/time set day"`. |
 | `Ticks(count)` | Time | `await`; waits for `count` server ticks. |
 | `Until(predicate, timeoutTicks = 600)` | Time | `await`; polls `predicate` once per tick, throws `ScenarioTimeoutException` on timeout. |
+| `JoinPlayer(name)` | Action | `await`; joins a headless test player. See Test players below. |
+| `StatsOf(entity)` | Query | Read-only stats view over any entity. See Test players below. |
 
 Helpers on `BlockPos` (via `BlockPosExtensions`): `Offset(dx, dy, dz)` and `Area(radius)` for
 building positions and areas around a reference point.
@@ -133,6 +135,59 @@ dimension-correct as long as both corners of the box carry that same dimension.
 Full custom-dimension end-to-end coverage (spawning a second dimension and asserting queries
 stay isolated to it) is out of scope here: it requires a dimension-creating mod, and is
 validated when a real consumer (Manifold) adopts this surface.
+
+## Test players and entity stats
+
+`IWorldSession.JoinPlayer(name)` joins a headless test player into the world: no rendering, no
+real network. It works by claiming the same in-memory dummy-network mechanism the game's own
+singleplayer client uses to talk to its local server (a hand-wired dummy TCP/UDP socket pair,
+carrying a single identification packet), which the server recognizes as a local connection and
+admits without auth - exactly like real singleplayer. The result is a real, world-present
+`EntityPlayer` with inventory, health, and every other behavior an ordinary connected player has.
+
+```csharp
+[AtlasScenario]
+public async Task Player_can_receive_and_carry_an_item()
+{
+    ITestPlayer player = await World.JoinPlayer("Tester");
+
+    await player.GiveItem("game:bread-spelt-perfect", 3);
+    await player.TeleportTo(World.Spawn.Offset(10, 0, 10));
+
+    Assert.True(player.Stats.Health > 0);
+    Assert.Equal(3, player.Player.InventoryManager.ActiveHotbarSlot.Itemstack.StackSize);
+}
+```
+
+`ITestPlayer` members (all run on the game thread):
+
+| Member | Kind | Notes |
+|---|---|---|
+| `Entity` | Escape hatch | The live `EntityPlayer`. |
+| `Player` | Escape hatch | The live `IServerPlayer`. |
+| `Position` | Query | Current position as a `BlockPos`. |
+| `Stats` | Query | `IEntityStats` view (see below). |
+| `GiveItem(itemOrBlockCode, quantity = 1)` | Action | Resolves an item or block code and places the stack directly into the active hotbar slot. |
+| `TeleportTo(pos)` | Action | Dimension-aware: calls `EntityPlayer.ChangeDimension` first if `pos.dimension` differs from the player's current dimension, since the engine's own `TeleportTo`/`TeleportToDouble` never read a `BlockPos`'s dimension (the same gotcha `SpawnEntity` works around). |
+
+`IWorldSession.StatsOf(entity)` returns the same `IEntityStats` view for **any** entity, not just
+players - e.g. a creature spawned via `SpawnEntity`:
+
+| Member | Notes |
+|---|---|
+| `Health` / `MaxHealth` | Read off the entity's `health` watched-attribute tree. Zero if the entity has no health behavior. |
+| `Saturation` | Read off the `hunger` watched-attribute tree. Zero if the entity has no hunger behavior. |
+| `Attribute<T>(path)` | Generic typed read into the watched-attribute tree by path (e.g. `"hunger/currentsaturation"`, or a top-level key like `"tempStab"`). Returns `null`/`default` if the path does not resolve. |
+
+### Single-player-slot limitation
+
+Only **one** headless test player is supported per world right now. The dummy-network mechanism
+claims a single, fixed-size socket slot on the embedded server (the same slot a real singleplayer
+client would use), and that slot is single-occupancy. A second `JoinPlayer` call throws
+`AtlasSetupException` with a message pointing back here. Concurrent multiple test players (for
+testing player-to-player interaction) would need a multiplexing shim over that slot, and real
+network clients are a separate, larger scope entirely - both are tracked as follow-up work on
+[issue #4](https://github.com/Pixnop/Atlas/issues/4), not supported yet.
 
 ## Asserts
 
