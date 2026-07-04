@@ -23,6 +23,16 @@ Thrown when Atlas cannot prepare the test environment. Common causes:
   second scenario class tries to get a host while one is already in flight. This should only
   happen if `[assembly: CollectionBehavior(DisableTestParallelization = true)]` is missing;
   see the one-live-server section below.
+- **"Test player 'X' did not finish joining the world"**: the server rejected the synthetic
+  join. Most likely the player name breaks the engine's rule (letters, digits, underscores and
+  dashes only, **16 characters at most** - the number one cause in practice); otherwise a game
+  network-version drift relative to the Atlas build. The server's own log (in the scratch data
+  path named by the message) states the exact reason.
+- **"A test player named 'X' already joined this class's world"**: the class host's world is
+  shared by every scenario in the class, and a player joined by an earlier scenario is still
+  connected. Reuse that `ITestPlayer` (share it via a field), join under a different name
+  (several players per world are supported), or isolate the scenario with
+  `[AtlasScenario(FreshWorld = true)]`.
 
 ## MissingMethodException (often inside Newtonsoft.Json or ServerConfig code)
 

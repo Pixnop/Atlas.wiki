@@ -6,8 +6,11 @@ lets you write deterministic scenarios in plain C# with xUnit.
 
 Atlas is generic: any Vintage Story mod is testable, with no dependency on any particular mod.
 
-**Current version: v0.1.0**, published on
-[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit).
+**Current version: v0.4.0**, published on
+[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). Recent releases added headless test
+players (several per world, each with its own connection and inventory), entity stats, and
+command results (`ExecuteCommand` returns the command's outcome). See the
+[changelog](https://github.com/Pixnop/Atlas/blob/main/CHANGELOG.md) for the full history.
 
 ## 15-line example
 
@@ -37,7 +40,7 @@ Run it with `dotnet test`. No client, no window, no manual server setup.
 | Page | Covers |
 |---|---|
 | [[Getting Started]] | Requirements, quickstart, first scenario, run |
-| [[Writing Scenarios]] | Attribute reference, time model, world isolation, dimensions, the `Api` escape hatch |
+| [[Writing Scenarios]] | Attribute reference, time model, world isolation, dimensions, test players, command results, the `Api` escape hatch |
 | [[Mod Staging]] | Folder/zip/dll staging, `AtlasMods`, the MSBuild `AtlasMod` sugar |
 | [[Architecture]] | The three layers, the game-thread pump, the bridge rendezvous |
 | [[CI Recipes]] | GitHub Actions recipe, version matrix, TRX output |

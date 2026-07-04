@@ -62,7 +62,7 @@ game thread.
 | `EntitiesIn(WorldArea area)` | Query | Dimension-aware entity query. See Dimensions below. |
 | `SetBlock(blockCode, pos)` | Action | Sets a block by asset location code. |
 | `SpawnEntity(entityCode, pos)` | Action | Spawns an entity by asset location code, in `pos`'s dimension. |
-| `ExecuteCommand(command)` | Action | Runs a server console command, e.g. `"/time set day"`. |
+| `ExecuteCommand(command)` | Action | `await`; runs a server command as the console and returns a `CommandResult`. See Command results below. |
 | `Ticks(count)` | Time | `await`; waits for `count` server ticks. |
 | `Until(predicate, timeoutTicks = 600)` | Time | `await`; polls `predicate` once per tick, throws `ScenarioTimeoutException` on timeout. |
 | `JoinPlayer(name)` | Action | `await`; joins a headless test player. See Test players below. |
@@ -136,14 +136,51 @@ Full custom-dimension end-to-end coverage (spawning a second dimension and asser
 stay isolated to it) is out of scope here: it requires a dimension-creating mod, and is
 validated when a real consumer (Manifold) adopts this surface.
 
+## Command results
+
+`ExecuteCommand` runs a server command as the console (admin role, every privilege) and returns
+the command's outcome, so a scenario can assert directly on what a command did:
+
+```csharp
+CommandResult result = await World.ExecuteCommand("/time set day");
+Assert.True(result.Ok, result.Message);
+```
+
+`CommandResult` carries:
+
+| Member | Notes |
+|---|---|
+| `Ok` | Whether the command completed successfully. |
+| `Message` | The status message, already resolved through the game's localization. Failures without an engine message (e.g. an unknown command) get a synthesized one, so `Assert.True(result.Ok, result.Message)` always names the failure. |
+| `Raw` | The engine's raw `TextCommandResult`: `ErrorCode`, `Data`, the unresolved message and its parameters. |
+
+Behavior worth knowing:
+
+- The command text must include the leading slash; a slashless command throws
+  `ArgumentException` (the engine's dispatch strips the first character unconditionally, so it
+  would otherwise be silently misparsed).
+- An **unknown command does not throw**: it completes with `Ok = false` and
+  `Raw.ErrorCode == "nosuchcommand"`, so scenarios can assert on intentional failures.
+- Commands whose argument parsing goes async (e.g. player lookups) complete on a later tick;
+  the returned task follows them to their final result.
+
+This replaces the SaveGame side channel earlier versions needed for driving a fixture mod
+through commands: register a command in the fixture mod, return a `TextCommandResult` from its
+handler, and assert on it from the scenario.
+
 ## Test players and entity stats
 
 `IWorldSession.JoinPlayer(name)` joins a headless test player into the world: no rendering, no
-real network. It works by claiming the same in-memory dummy-network mechanism the game's own
+real network. It works over the same in-memory dummy-network mechanism the game's own
 singleplayer client uses to talk to its local server (a hand-wired dummy TCP/UDP socket pair,
 carrying a single identification packet), which the server recognizes as a local connection and
 admits without auth - exactly like real singleplayer. The result is a real, world-present
 `EntityPlayer` with inventory, health, and every other behavior an ordinary connected player has.
+
+Several players can be joined into the same world, one `JoinPlayer` call per distinct name; each
+rides its own dummy socket on the embedded server, so joined players coexist and act
+independently (own connection, own inventory, own entity) - enough for player-to-player
+interaction scenarios.
 
 ```csharp
 [AtlasScenario]
@@ -179,15 +216,23 @@ players - e.g. a creature spawned via `SpawnEntity`:
 | `Saturation` | Read off the `hunger` watched-attribute tree. Zero if the entity has no hunger behavior. |
 | `Attribute<T>(path)` | Generic typed read into the watched-attribute tree by path (e.g. `"hunger/currentsaturation"`, or a top-level key like `"tempStab"`). Returns `null`/`default` if the path does not resolve. |
 
-### Single-player-slot limitation
+### Player names
 
-Only **one** headless test player is supported per world right now. The dummy-network mechanism
-claims a single, fixed-size socket slot on the embedded server (the same slot a real singleplayer
-client would use), and that slot is single-occupancy. A second `JoinPlayer` call throws
-`AtlasSetupException` with a message pointing back here. Concurrent multiple test players (for
-testing player-to-player interaction) would need a multiplexing shim over that slot, and real
-network clients are a separate, larger scope entirely - both are tracked as follow-up work on
-[issue #4](https://github.com/Pixnop/Atlas/issues/4), not supported yet.
+Two rules, both enforced with an actionable `AtlasSetupException` rather than a confusing
+engine-side symptom:
+
+- **Names must be unique within the world.** The server identifies accounts by a name-derived
+  UID, so joining the same name twice would be treated as the same account reconnecting and kick
+  the first player mid-scenario; Atlas rejects the duplicate up front instead. Note that the
+  world is shared by every scenario in a class (see World lifecycle above), so a player joined by
+  an earlier scenario still counts: reuse the `ITestPlayer` it got back (share it via a field),
+  pick another name, or isolate the scenario with `[AtlasScenario(FreshWorld = true)]`.
+- **Names must satisfy the engine's rule**: letters, digits, underscores and dashes only, 16
+  characters at most. The engine rejects anything else at the identification step, which
+  surfaces as a join timeout; the diagnosis names this rule as the most likely cause.
+
+Real network clients (as opposed to in-memory headless players) remain a separate, larger scope,
+out of Atlas's current roadmap.
 
 ## Asserts
 
