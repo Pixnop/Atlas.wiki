@@ -7,6 +7,10 @@ Thrown when Atlas cannot prepare the test environment. Common causes:
 - **`VINTAGE_STORY` is unset, or does not point at a folder containing
   `VintagestoryAPI.dll`.** Atlas needs this to locate the game's binaries and libraries for
   assembly resolution.
+- **`VintagestoryAPI.dll` is present in the test output without `VintagestoryAPI.pdb`.** The
+  boot preflight fails fast because the game cannot initialize its logger without the pdb; see
+  [the dedicated section below](#typeinitializationexception-in-loggerbase-at-server-boot-missing-vintagestoryapipdb)
+  for the root cause and fixes.
 - **A mod path in `[assembly: AtlasMods(...)]` (or `[AtlasWorld(Mods = ...)]`) does not
   resolve** to an existing folder, `.zip`, or `.dll` relative to the test assembly's output
   directory. `ModStager.Stage` names every missing path in the exception message. See
@@ -33,6 +37,44 @@ Thrown when Atlas cannot prepare the test environment. Common causes:
   connected. Reuse that `ITestPlayer` (share it via a field), join under a different name
   (several players per world are supported), or isolate the scenario with
   `[AtlasScenario(FreshWorld = true)]`.
+
+## TypeInitializationException in LoggerBase at server boot (missing VintagestoryAPI.pdb)
+
+**Symptom** (on Atlas versions without the preflight): every scenario fails during the first
+server boot with
+
+```
+TypeInitializationException: The type initializer for 'Vintagestory.API.Common.LoggerBase' threw an exception.
+ ---> NullReferenceException
+```
+
+surfacing from `ServerHost.ConfigureEngineStatics` (the first `ServerLogger` construction).
+Current Atlas versions detect the condition up front and throw an `AtlasSetupException`
+naming the offending directory instead.
+
+**Root cause** (verified by decompiling Vintage Story 1.22.0): `LoggerBase`'s static
+constructor deliberately throws a dummy exception and derives its `SourcePath` from
+`new StackTrace(e, fNeedFileInfo: true).GetFrame(0).GetFileName()`. That file name only
+exists when the pdb sits next to the **loaded** `VintagestoryAPI.dll`; without it,
+`GetFileName()` returns `null` and the subsequent `.Split(...)` throws. A
+`VintagestoryAPI.dll` copy in your test output wins default assembly probing over the game
+install's copy, so if that copy shipped without `VintagestoryAPI.pdb`, the boot dies.
+
+**How you get there**: a vendored dll (checked into the repo without its pdb), a custom copy
+step, or a `<Reference>` whose HintPath points at a location holding only the dll. A plain
+`<Reference>` with a HintPath into the game install is safe - MSBuild copies related files
+(pdb, xml) along with the dll.
+
+**Fix**, either:
+
+- ship the **matching** `VintagestoryAPI.pdb` next to the dll (it must be the pdb produced
+  with that exact dll - a pdb from a different game version has the wrong debug GUID and the
+  crash comes back), or
+- stop copying the dll (`<Private>false</Private>` on the reference) so probing falls through
+  to Atlas's resolve hook, which loads the game install's copy with its pdb beside it.
+
+`Atlas.E2E.targets` (shipped `buildTransitive` in the NuGet package) also emits a build
+warning when it sees `VintagestoryAPI.dll` land in the output directory without its pdb.
 
 ## MissingMethodException (often inside Newtonsoft.Json or ServerConfig code)
 
