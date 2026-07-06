@@ -113,11 +113,23 @@ export VINTAGE_STORY=/opt/vintagestory
 
 ## The VS shutdown NRE flake
 
-Vintage Story 1.22.2 has a known shutdown flake in the embedded server: it occasionally
-throws a `NullReferenceException` from `ServerSystemMonitor.Dispose()` while tearing down.
-Atlas catches and swallows this specific failure at teardown; it does not affect scenario
-results and is not something a test author needs to work around. Tracked upstream as
-[issue #8](https://github.com/Pixnop/Atlas/issues/8) for visibility.
+Vintage Story (confirmed on 1.22.2 and 1.22.3) has a known shutdown flake in the embedded
+server: it occasionally throws a `NullReferenceException` from `ServerSystemMonitor.Dispose()`
+while tearing down. Atlas catches and swallows this specific failure at teardown; it does not
+affect scenario results and is not something a test author needs to work around. Tracked
+upstream as [issue #8](https://github.com/Pixnop/Atlas/issues/8) for visibility.
+
+The swallow is instrumented rather than silent: when it happens, the run's stderr carries
+
+```
+[Atlas] server.Dispose() threw the known Vintage Story shutdown NRE (issue #8): ...
+```
+
+followed by the stack. The suspected trigger is a previous class host whose game thread never
+exited within the join bound (its late teardown nulls process-wide engine statics under the
+next host); that case is logged too, as an
+`[Atlas] game thread did not exit within ...s and was abandoned` warning on stderr, so an
+occurrence of the NRE can be correlated back to the abandoned teardown that likely caused it.
 
 ## Scenario hangs instead of failing
 

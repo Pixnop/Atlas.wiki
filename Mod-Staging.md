@@ -13,6 +13,11 @@
 Paths can point at any of the three; Atlas resolves each one, verifies it exists, and copies
 it into a scratch staging folder that the embedded server loads mods from.
 
+Staging covers the mod files themselves. Files a mod expects to *read* at startup (most
+commonly a `ModConfig/*.json` consumed by `api.LoadModConfig` in `StartServerSide`) are
+seeded separately, with `[AtlasDataFiles]`: see the attribute reference in
+[[Writing Scenarios]].
+
 ## AtlasMods path resolution
 
 Paths declared via `[assembly: AtlasMods(...)]` or `[AtlasWorld(Mods = ...)]` are resolved

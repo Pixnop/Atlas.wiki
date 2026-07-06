@@ -26,9 +26,41 @@ Declares the world configuration a scenario class runs against. All properties a
 | `WorldType` | `"superflat"` | Type of world to create. |
 | `PlayStyle` | `"creativebuilding"` | Play style for the world. |
 | `Mods` | `[]` | Extra mod paths for this class, appended after the assembly-level ones. |
+| `SaveFile` | `null` | Path to a prebuilt world save (`.vcdbs`), absolute or relative to the test assembly's directory. When set, the class boots against a copy of that save instead of generating a world, and `Seed`/`WorldType`/`PlayStyle` are ignored. See World fixtures below. |
 
 The defaults are deliberately fast and deterministic: superflat worldgen and a fixed seed
 keep boot time low and results reproducible.
+
+### `[AtlasDataFiles]` (assembly or class level, repeatable)
+
+Declares files to seed into the embedded server's scratch data path **before it boots**, so
+files a mod reads during startup, most commonly `api.LoadModConfig("….json")` from
+`ModConfig/` in `StartServerSide`, are already in place. Without seeding, that one-shot
+startup read returns `null` and the mod runs unconfigured for the whole scenario class.
+
+Each source path (a file or a directory, resolved like mod paths: absolute or relative to
+the test assembly's directory) is copied into the data path before `ServerMain` launches. A
+directory's *contents* are copied, not the directory itself, into `TargetPath`; a file lands
+inside `TargetPath` under its own name. Two equivalent styles:
+
+```csharp
+// Point a fixture folder at a specific data-path subfolder:
+[AtlasDataFiles("fixtures/ModConfig", TargetPath = "ModConfig")]
+
+// Or lay the fixture tree out like the data path itself and overlay it onto the root:
+[AtlasDataFiles("fixtures/serverdata")]   // contains ModConfig/mymod.json, Macros/…, etc.
+```
+
+| Property | Default | Meaning |
+|---|---|---|
+| `SourcePaths` | (constructor) | One or more source files or directories to copy. |
+| `TargetPath` | `""` | Directory under the data path to copy into, e.g. `"ModConfig"`. Empty targets the data path root. Must stay inside the data path: rooted paths and `..` segments that escape it fail the boot. |
+
+Assembly-level attributes apply to every scenario class; class-level attributes are copied
+after them, so on a file name collision the class-level seed wins. A missing source path (or
+a `TargetPath` escaping the data path) fails the boot with `AtlasSetupException` naming the
+offender. `samples/SampleConfigMod` plus `ConfigScenarios` in `samples/Sample.Scenarios`
+demonstrate the end-to-end pattern.
 
 ### `[AtlasScenario]` (method level)
 
@@ -99,6 +131,42 @@ still be running the abandoned scenario.
   whatever earlier scenarios in the class left behind.
 - Cross-class isolation is total: every test class gets its own server, world, and scratch
   path.
+
+## World fixtures (prebuilt saves)
+
+A scenario class can boot against a prebuilt world instead of a generated one:
+
+```csharp
+[AtlasWorld(SaveFile = "fixtures/castle-world.vcdbs")]
+public class SiegeScenarios : AtlasScenarioBase
+{
+    ...
+}
+```
+
+The save is copied into the class's own scratch data path before the server boots, so:
+
+- **The fixture is never written to.** Every test class runs against its own pristine copy;
+  tests cannot corrupt the fixture or each other.
+- **Any file name works.** The copy is renamed to the engine's pinned save name internally.
+- **World generation settings are ignored.** `Seed`, `WorldType` and `PlayStyle` have no
+  effect when a save is supplied: the savegame carries its own world configuration.
+- **Version compatibility follows the engine's rules.** A save from an older game version is
+  auto-upgraded on load, exactly as a dedicated server would.
+- A missing fixture fails the boot fast with an `AtlasSetupException` naming the path.
+
+To produce a fixture, either copy a save out of a normal game session, or build the world
+with an Atlas scenario and harvest the save its graceful teardown writes.
+
+For a single prebuilt *structure* rather than a whole world, pasting a schematic through the
+real API inside the scenario is lighter than a world fixture:
+
+```csharp
+string error = null;
+var schematic = BlockSchematic.LoadFromFile(path, ref error);
+schematic.Init(blockAccessor);
+schematic.Place(blockAccessor, api.World, startPos);
+```
 
 ## The game-thread contract
 
@@ -202,6 +270,7 @@ public async Task Player_can_receive_and_carry_an_item()
 |---|---|---|
 | `Entity` | Escape hatch | The live `EntityPlayer`. |
 | `Player` | Escape hatch | The live `IServerPlayer`. |
+| `IsConnected` | Query | `false` once the server has dropped the player (kick, ban). See below. |
 | `Position` | Query | Current position as a `BlockPos`. |
 | `Stats` | Query | `IEntityStats` view (see below). |
 | `GiveItem(itemOrBlockCode, quantity = 1)` | Action | Resolves an item or block code and places the stack directly into the active hotbar slot. |
@@ -215,6 +284,26 @@ players - e.g. a creature spawned via `SpawnEntity`:
 | `Health` / `MaxHealth` | Read off the entity's `health` watched-attribute tree. Zero if the entity has no health behavior. |
 | `Saturation` | Read off the `hunger` watched-attribute tree. Zero if the entity has no hunger behavior. |
 | `Attribute<T>(path)` | Generic typed read into the watched-attribute tree by path (e.g. `"hunger/currentsaturation"`, or a top-level key like `"tempStab"`). Returns `null`/`default` if the path does not resolve. |
+
+### Kicks and IsConnected
+
+`ITestPlayer.IsConnected` is the first-class "was the player dropped by the server" signal:
+it turns `false` once the server has removed the player (a mod-under-test kicking it via
+`IServerPlayer.Disconnect`, a ban, or any other server-side removal). Test players never
+leave on their own, so a `false` value always means the server ended the connection.
+
+One caveat: kicks issued from a background thread (a common mod pattern, e.g. after an HTTP
+check inside a PlayerJoin handler) settle a few ticks late. The off-thread kick crashes the
+engine's own teardown halfway, and Atlas finishes that teardown on the game thread a couple
+of ticks later; `IsConnected` reports the settled truth, not the in-flight state. So wait for
+the state instead of asserting right after the kick:
+
+```csharp
+await world.Until(() => !player.IsConnected);
+```
+
+Once the drop has settled, the kicked player's socket slot and name claim are released, so
+the scenario can rejoin under the same name.
 
 ### Player names
 
