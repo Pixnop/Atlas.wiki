@@ -146,6 +146,21 @@ jobs:
 - **TRX output**: `--logger "trx;LogFileName=..."` plus `--results-directory` gives every job a
   standard `dotnet test` TRX file, uploaded as a build artifact for later inspection; nothing
   custom is needed for reporting.
+- **Parallel execution**: the E2E step can swap `dotnet test` for the atlas CLI's
+  multi-process orchestrator:
+
+  ```sh
+  dotnet build tests/YourMod.E2E.Tests -c Release
+  atlas run tests/YourMod.E2E.Tests/bin/Release/net10.0/YourMod.E2E.Tests.dll \
+    --parallel --trx TestResults/e2e-tests.trx
+  ```
+
+  One worker subprocess per scenario class, and `--trx` writes one aggregated VSTest-style
+  TRX report, so the artifact upload step above keeps working unchanged. Mind the tradeoff
+  on small runners: each worker boots its own embedded server and wants roughly two cores,
+  which is why the default worker count is half the cores. On a 2-core hosted runner that
+  default is 1 worker, so `--parallel` buys nothing over `dotnet test` there; it pays off on
+  larger self-hosted or paid runners with several scenario classes. See [[CLI]].
 - **The shutdown flake**: Vintage Story 1.22.2 occasionally throws a `NullReferenceException`
   from `ServerSystemMonitor.Dispose()` during embedded server teardown. Atlas catches and
   swallows this specific failure; it does not fail your test run and is not something CI needs

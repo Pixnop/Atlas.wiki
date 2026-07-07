@@ -23,7 +23,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.*" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
-    <PackageReference Include="Pixnop.Atlas.XUnit" Version="0.4.0" />
+    <PackageReference Include="Pixnop.Atlas.XUnit" Version="0.6.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -121,5 +121,6 @@ Atlas boots a fresh headless server per test class (superflat world, creative pl
 fixed seed by default), pumps it on a dedicated game thread, runs your scenario on that
 thread, then tears it down.
 
-See [[Writing Scenarios]] for the full attribute reference and authoring rules, and
+See [[Writing Scenarios]] for the full attribute reference and authoring rules, [[CLI]] to
+run the compiled assembly without VSTest (including multi-process parallel execution), and
 [[Troubleshooting]] if something does not work as expected.

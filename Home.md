@@ -6,13 +6,14 @@ lets you write deterministic scenarios in plain C# with xUnit.
 
 Atlas is generic: any Vintage Story mod is testable, with no dependency on any particular mod.
 
-**Current version: v0.5.0**, published on
-[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). Recent releases added pre-boot
-data file seeding (`[AtlasDataFiles]`), prebuilt world saves (`[AtlasWorld(SaveFile = ...)]`),
-`ITestPlayer.IsConnected`, headless test players (several per world, each with its own
-connection and inventory), entity stats, and command results (`ExecuteCommand` returns the
-command's outcome). See the
-[changelog](https://github.com/Pixnop/Atlas/blob/main/CHANGELOG.md) for the full history.
+**Current version: v0.6.0**, published on
+[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). Recent releases added world
+rollback (`[AtlasScenario(RollbackWorld = true)]`, a clean world roughly 25x faster than a
+host recycle), multi-process parallel execution (`atlas run --parallel`), a machine-readable
+CLI worker mode (`--worker`, JSONL events), the `atlas` CLI itself, pre-boot data file
+seeding (`[AtlasDataFiles]`), and prebuilt world saves (`[AtlasWorld(SaveFile = ...)]`). See
+the [changelog](https://github.com/Pixnop/Atlas/blob/main/CHANGELOG.md) for the full
+history.
 
 ## 15-line example
 
@@ -42,10 +43,11 @@ Run it with `dotnet test`. No client, no window, no manual server setup.
 | Page | Covers |
 |---|---|
 | [[Getting Started]] | Requirements, quickstart, first scenario, run |
-| [[Writing Scenarios]] | Attribute reference, time model, world isolation and fixtures, data file seeding, dimensions, test players, command results, the `Api` escape hatch |
+| [[Writing Scenarios]] | Attribute reference, time model, world isolation (rollback, fresh worlds) and fixtures, data file seeding, dimensions, test players, command results, the `Api` escape hatch |
 | [[Mod Staging]] | Folder/zip/dll staging, `AtlasMods`, the MSBuild `AtlasMod` sugar |
+| [[CLI]] | The `atlas run` reference, filtering and listing, worker mode and the JSONL protocol, multi-process `--parallel` execution |
 | [[Architecture]] | The three layers, the game-thread pump, the bridge rendezvous |
-| [[CI Recipes]] | GitHub Actions recipe, version matrix, TRX output |
+| [[CI Recipes]] | GitHub Actions recipe, version matrix, TRX output, parallel execution |
 | [[Compatibility]] | Supported Vintage Story versions, the weekly sweep |
 | [[Troubleshooting]] | Common exceptions and how to resolve them |
 | [[Roadmap]] | Open issues and what's next |

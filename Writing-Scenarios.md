@@ -70,6 +70,7 @@ server's game thread.
 | Property | Default | Meaning |
 |---|---|---|
 | `FreshWorld` | `false` | If true, the class host is recycled (server + world reboot) before this scenario runs, instead of reusing the world shared by the rest of the class. |
+| `RollbackWorld` | `false` | If true, the class host's world is rolled back to its snapshot before this scenario runs: the same clean-world slot in the lifecycle as `FreshWorld`, but without rebooting the server, roughly 25x faster. See Rollback vs FreshWorld below for what a rollback does and does not restore. Combining it with `FreshWorld` is a setup error: they contradict. |
 | `TimeoutMs` | `60000` | Maximum wall-clock time, in milliseconds, the scenario may run before an off-thread watchdog fails it and marks the class host dead. |
 
 `TimeoutMs` deliberately does not reuse xUnit's own `[Fact(Timeout = ...)]`: xUnit posts its
@@ -126,11 +127,53 @@ still be running the abandoned scenario.
 - One xUnit class fixture equals one server, one fresh world, one scratch data path, shared
   by every scenario in that class. **World state persists between scenarios of the same
   class** unless you opt out.
-- Use `[AtlasScenario(FreshWorld = true)]` for a scenario that pollutes world state heavily
-  (large builds, many spawned entities) and needs a clean slate rather than inheriting
-  whatever earlier scenarios in the class left behind.
+- Two opt-outs give a scenario a clean world instead of inheriting whatever earlier
+  scenarios in the class left behind: `[AtlasScenario(RollbackWorld = true)]` (fast, world
+  state only) and `[AtlasScenario(FreshWorld = true)]` (slow, fresh everything). See
+  Rollback vs FreshWorld below for how to choose.
 - Cross-class isolation is total: every test class gets its own server, world, and scratch
   path.
+
+### Rollback vs FreshWorld
+
+`FreshWorld = true` recycles the whole class host: the embedded server is disposed and a
+new one boots into a new scratch data path. Fresh everything, at the cost of a full boot
+(asset loading, mod loading, savegame open, spawn-chunk generation).
+`RollbackWorld = true` targets the common case where only world state needs resetting: it
+restores the class host's world to its snapshot without rebooting the server, measured at
+roughly 25x faster than a recycle on the baseline superflat world.
+
+Prefer `RollbackWorld` when the scenario pollutes world state (blocks, block entities,
+spawned entities, chunk or savegame moddata) and the mod under test keeps its state in the
+world. Prefer `FreshWorld` when the reset must also cover what rollback does not restore,
+or when the class hits one of the stage 1 boundaries below.
+
+**Lazy capture.** The snapshot is captured once per host, at the class's first
+rollback-enabled scenario: that scenario runs against the world exactly as captured, and
+later rollback-enabled scenarios in the class are rolled back to that same snapshot.
+Classes that never set `RollbackWorld` pay nothing.
+
+**Fail closed.** If capture or restore fails for any reason (including engine internals
+drifting in a future game version), Atlas logs a one-line warning to stderr and falls back
+to the full host recycle: the scenario still gets its clean world, just at `FreshWorld`
+cost instead of rollback cost. A rollback failure can slow a run down, never corrupt it.
+
+**Stage 1 boundaries.** Rollback is deliberately scoped in this release; the honest list:
+
+- Restored: blocks, block entities, chunk-stored entities, chunk moddata, savegame data
+  (`SaveGame.ModData`, spawn, entity id counters) and the calendar.
+- Dimension 0 only.
+- NOT restored: mod in-memory state that ignores chunk/entity lifecycle events (ModSystem
+  fields, statics, caches). A mod that keeps authoritative state in memory needs
+  `FreshWorld` for isolation.
+- NOT restored: in-memory map chunk state (height maps, map moddata), which the engine
+  keeps preferring over the restored blobs.
+- No test players: requesting a rollback on a class that has joined test players fails the
+  scenario with `AtlasSetupException`, because player entity state would not be rolled
+  back (players + rollback is a later stage). Use `FreshWorld` for those classes.
+- Combining `RollbackWorld` with `FreshWorld` on the same scenario throws
+  `AtlasSetupException`: one restores the existing host's world, the other demands a brand
+  new host.
 
 ## World fixtures (prebuilt saves)
 
