@@ -70,8 +70,13 @@ server's game thread.
 | Property | Default | Meaning |
 |---|---|---|
 | `FreshWorld` | `false` | If true, the class host is recycled (server + world reboot) before this scenario runs, instead of reusing the world shared by the rest of the class. |
-| `RollbackWorld` | `false` | If true, the class host's world is rolled back to its snapshot before this scenario runs: the same clean-world slot in the lifecycle as `FreshWorld`, but without rebooting the server, roughly 25x faster. See Rollback vs FreshWorld below for what a rollback does and does not restore. Combining it with `FreshWorld` is a setup error: they contradict. |
+| `RollbackWorld` | `false` | If true, the class host's world is rolled back to its snapshot before this scenario runs: the same clean-world slot in the lifecycle as `FreshWorld`, but without rebooting the server, roughly 25x faster. See The isolation trilogy below for what a rollback does and does not restore. |
+| `RestartWorld` | `false` | If true, the class host is shut down gracefully (the engine's shutdown persists the world save) and a replacement host boots against that save before this scenario runs: the same world on a genuinely restarted server, for scenarios asserting on what actually persists. See The isolation trilogy below. |
+| `StrictIsolation` | `false` | Rollback only: a degraded rollback fails the scenario with `AtlasIsolationException` instead of silently falling back to a full host recycle. Setting it without `RollbackWorld` is a setup error (nothing else can degrade). |
 | `TimeoutMs` | `60000` | Maximum wall-clock time, in milliseconds, the scenario may run before an off-thread watchdog fails it and marks the class host dead. |
+
+The three world flags (`FreshWorld`, `RollbackWorld`, `RestartWorld`) are mutually
+exclusive: setting any two on the same scenario is a setup error, resolved before any boot.
 
 `TimeoutMs` deliberately does not reuse xUnit's own `[Fact(Timeout = ...)]`: xUnit posts its
 timeout continuation back through `SynchronizationContext.Current`, which for an Atlas
@@ -94,6 +99,8 @@ game thread.
 | `EntitiesIn(Cuboidi area)` | Query | Entities in an area, dimension 0 (kept for back-compat). |
 | `EntitiesIn(WorldArea area)` | Query | Dimension-aware entity query. See Dimensions below. |
 | `SetBlock(blockCode, pos)` | Action | Sets a block by asset location code. |
+| `PlaceSchematic(path, origin)` | Action | Places a block schematic with its minimum X/Y/Z corner at `origin`; returns the placed block count. See Schematics below. |
+| `PlaceSchematic(path, origin, mode)` | Action | Same, but placing with `mode` instead of the replace mode stored in the schematic. |
 | `SpawnEntity(entityCode, pos)` | Action | Spawns an entity by asset location code, in `pos`'s dimension. |
 | `ExecuteCommand(command)` | Action | `await`; runs a server command as the console and returns a `CommandResult`. See Command results below. |
 | `Ticks(count)` | Time | `await`; waits for `count` server ticks. |
@@ -127,18 +134,34 @@ still be running the abandoned scenario.
 - One xUnit class fixture equals one server, one fresh world, one scratch data path, shared
   by every scenario in that class. **World state persists between scenarios of the same
   class** unless you opt out.
-- Two opt-outs give a scenario a clean world instead of inheriting whatever earlier
-  scenarios in the class left behind: `[AtlasScenario(RollbackWorld = true)]` (fast, world
-  state only) and `[AtlasScenario(FreshWorld = true)]` (slow, fresh everything). See
-  Rollback vs FreshWorld below for how to choose.
+- Three per-scenario opt-outs cover the three things "a clean run" can mean:
+  `[AtlasScenario(FreshWorld = true)]` (a brand-new world on a rebooted server),
+  `[AtlasScenario(RollbackWorld = true)]` (the same world restored in place, no reboot) and
+  `[AtlasScenario(RestartWorld = true)]` (the same world on a genuinely rebooted server).
+  See The isolation trilogy below for how to choose.
 - Cross-class isolation is total: every test class gets its own server, world, and scratch
   path.
 
-### Rollback vs FreshWorld
+### The isolation trilogy
+
+| Mode | World | Server | Cost | Use when |
+|---|---|---|---|---|
+| `FreshWorld = true` | New | Rebooted | One full boot | The reset must cover everything: mod in-memory state, joined players, the world itself. |
+| `RollbackWorld = true` | Same, restored to its snapshot | Kept running | Roughly 25x cheaper than a boot | The scenario only pollutes world state and the mod under test keeps its state in the world. |
+| `RestartWorld = true` | Same, carried across a real restart | Genuinely rebooted | One graceful shutdown plus one full boot | The scenario asserts on what actually survives a save/load round trip. |
+
+The three modes are mutually exclusive: combining any two on the same scenario is a setup
+error, resolved before any boot.
+
+### FreshWorld: a new world on a new host
 
 `FreshWorld = true` recycles the whole class host: the embedded server is disposed and a
 new one boots into a new scratch data path. Fresh everything, at the cost of a full boot
-(asset loading, mod loading, savegame open, spawn-chunk generation).
+(asset loading, mod loading, savegame open, spawn-chunk generation). It is the correctness
+baseline the other two modes are measured against, and the fallback when they do not apply.
+
+### RollbackWorld: restore the same world in place
+
 `RollbackWorld = true` targets the common case where only world state needs resetting: it
 restores the class host's world to its snapshot without rebooting the server, measured at
 roughly 25x faster than a recycle on the baseline superflat world.
@@ -148,15 +171,59 @@ spawned entities, chunk or savegame moddata) and the mod under test keeps its st
 world. Prefer `FreshWorld` when the reset must also cover what rollback does not restore,
 or when the class hits one of the stage 1 boundaries below.
 
-**Lazy capture.** The snapshot is captured once per host, at the class's first
-rollback-enabled scenario: that scenario runs against the world exactly as captured, and
-later rollback-enabled scenarios in the class are rolled back to that same snapshot.
-Classes that never set `RollbackWorld` pay nothing.
+**Lazy capture, and why ordering matters.** The snapshot is captured once per host, at the
+class's first rollback-enabled scenario: that scenario runs against the world exactly as
+captured, and later rollback-enabled scenarios in the class are rolled back to that same
+snapshot. Classes that never set `RollbackWorld` pay nothing. The callout: anything a
+NON-rollback scenario mutates before the first rollback-enabled one runs becomes part of
+the snapshot, and every later rollback restores that polluted baseline, not the freshly
+booted world. If the class mixes rollback and shared-world scenarios, put the first
+rollback-enabled scenario before the mutating ones, or accept that the baseline is
+whatever the world looked like when the first rollback request captured it.
 
-**Fail closed.** If capture or restore fails for any reason (including engine internals
-drifting in a future game version), Atlas logs a one-line warning to stderr and falls back
-to the full host recycle: the scenario still gets its clean world, just at `FreshWorld`
-cost instead of rollback cost. A rollback failure can slow a run down, never corrupt it.
+**Fail closed, visibly.** If capture or restore fails for any reason (including engine
+internals drifting in a future game version), Atlas falls back to the full host recycle:
+the scenario still gets its clean world, just at `FreshWorld` cost instead of rollback
+cost. A rollback failure can slow a run down, never corrupt it. Since 0.7.0 the degrade is
+attached to the scenario's own test output, with the classified reason (players joined,
+mini-dimension chunks loaded, engine internals drifted, or a generic capture/restore
+failure), the one-line failure detail and the measured cost of the fallback recycle. That
+output travels inside the test result, so it shows up in the IDE test explorer, in the TRX
+report's per-test StdOut and under `atlas run`; the one-line stderr warning remains.
+Before 0.7.0 the stderr line was the only signal, invisible at normal `dotnet test`
+verbosity, so a suite could silently pay full recycles everywhere while the author
+believed rollback was active.
+
+**StrictIsolation: the speedup as a contract.** For suites that treat the rollback speedup
+as a contract rather than an optimization, `[AtlasScenario(RollbackWorld = true,
+StrictIsolation = true)]` makes a degraded rollback FAIL the scenario with an
+`AtlasIsolationException` carrying the degrade reason, instead of silently recycling. The
+host is still recycled before the failure surfaces, so later scenarios of the class keep
+running on a clean world: strictness changes visibility, not safety. A genuine server
+crash during the rollback attempt is never re-labelled and keeps surfacing as
+`ServerCrashedException`. Setting `StrictIsolation` without `RollbackWorld` is a setup
+error (only a rollback request can degrade, so there is nothing to be strict about).
+
+**Per-class isolation summary.** When a scenario class hands its host off (to the next
+class, a fixture harvest or process exit), Atlas prints one stderr line with the class's
+isolation outcomes:
+
+```
+[Atlas] isolation summary for MyMod.Tests.MyScenarios: 2 rollback(s) succeeded,
+1 degraded to a full host recycle (mini-dimension chunks loaded x1),
+0 FreshWorld recycle(s), 0 restart(s).
+```
+
+Classes that never requested rollback or restart isolation stay silent. This is the honest
+place to see the isolation cost, which per-test durations hide: the restore or recycle
+happens outside the timed test body.
+
+**Dogfooding lesson: pregenerate mini-dimensions on demand, not at boot.** Stage 1
+rollback covers dimension 0 only, so a single loaded chunk in a mini-dimension degrades
+every rollback of the class (the `mini-dimension chunks loaded` reason). The classic trap
+is a fixture mod that pregenerates its mini-dimensions at server boot: every class staging
+that mod silently loses rollback. Create mini-dimensions on demand, in the scenarios that
+actually need them, and keep the rollback-enabled classes on dimension 0.
 
 **Stage 1 boundaries.** Rollback is deliberately scoped in this release; the honest list:
 
@@ -171,9 +238,52 @@ cost instead of rollback cost. A rollback failure can slow a run down, never cor
 - No test players: requesting a rollback on a class that has joined test players fails the
   scenario with `AtlasSetupException`, because player entity state would not be rolled
   back (players + rollback is a later stage). Use `FreshWorld` for those classes.
-- Combining `RollbackWorld` with `FreshWorld` on the same scenario throws
-  `AtlasSetupException`: one restores the existing host's world, the other demands a brand
-  new host.
+
+### RestartWorld: the persistence round trip
+
+`RestartWorld = true` restarts the server for real and carries the world over. Before the
+scenario runs, the class host is shut down gracefully (the engine's shutdown persists the
+world save), the save is harvested, and a replacement host boots against it in a fresh
+scratch directory (the harvested file is deleted once the replacement is up). The scenario
+then runs on a genuinely restarted server whose world survived a real save/load round
+trip, so persistence scenarios (SaveGame moddata, manifests, whatever a mod writes for
+reload) are finally writable. Neither of the other modes exercises this path: `FreshWorld`
+throws the world away, and `RollbackWorld` restores state without restarting the server.
+
+```csharp
+[AtlasScenario]
+public async Task Write_state_the_mod_persists() { ... }
+
+[AtlasScenario(RestartWorld = true)]
+public async Task State_survives_a_server_restart()
+{
+    // Runs on a genuinely rebooted server; the world (including what the
+    // previous scenario wrote) went through a real save/load round trip.
+}
+```
+
+Semantics worth knowing:
+
+- **Cost: one graceful shutdown plus one full boot**, the same order of magnitude as
+  `FreshWorld`. That is the point, not a defect: the boot IS the round trip under test. If
+  the restart scenario is the first of its class (or the class does not own the live host
+  yet), the class host is booted first and then restarted, so even a first scenario gets a
+  genuine round trip; that case costs two boots.
+- **Composition with `[AtlasWorld(SaveFile = ...)]`**: the restart carries forward the
+  CURRENT world state, mutations made by earlier scenarios included, not the original
+  fixture. A scenario that needs the pristine fixture back should use `FreshWorld`
+  instead.
+- **Fail hard, never fall back**: a failed harvest (no persisted save after the graceful
+  shutdown) fails the scenario with an `AtlasSetupException`, and a crash while booting
+  the replacement surfaces as-is. There is no silent degrade, which is also why combining
+  `RestartWorld` with `StrictIsolation` is a setup error: a restart either works or fails
+  the scenario hard, so there is nothing to be strict about.
+- **Joined test players do NOT survive a restart**: their connections die with the host.
+  Requesting a restart on a class that has joined test players fails the scenario with an
+  `AtlasSetupException` (mirroring the rollback guard) rather than silently dropping them.
+  Re-join players after the restart, or use `FreshWorld` when the carried-over world is
+  not actually needed.
+- Completed restarts are counted in the per-class isolation summary (`N restart(s)`).
 
 ## World fixtures (prebuilt saves)
 
@@ -199,17 +309,52 @@ The save is copied into the class's own scratch data path before the server boot
 - A missing fixture fails the boot fast with an `AtlasSetupException` naming the path.
 
 To produce a fixture, either copy a save out of a normal game session, or build the world
-with an Atlas scenario and harvest the save its graceful teardown writes.
+with an ordinary builder scenario and let `atlas fixture` run it and harvest the save its
+graceful teardown writes:
 
-For a single prebuilt *structure* rather than a whole world, pasting a schematic through the
-real API inside the scenario is lighter than a world fixture:
+```sh
+atlas fixture bin/Debug/net10.0/MyMod.Scenarios.dll \
+      --scenario BuildsCastleWorld --out fixtures/castle.vcdbs
+```
+
+See the [[CLI]] page for the full `atlas fixture` reference and the builder-scenario
+contract.
+
+## Schematics (prebuilt structures)
+
+For a single prebuilt *structure* rather than a whole world,
+`IWorldSession.PlaceSchematic` is lighter than a world fixture: it loads a block schematic
+(`.json`, e.g. a worldedit export) and places it with its minimum X/Y/Z corner at the
+given position, returning the placed block count.
 
 ```csharp
-string error = null;
-var schematic = BlockSchematic.LoadFromFile(path, ref error);
-schematic.Init(blockAccessor);
-schematic.Place(blockAccessor, api.World, startPos);
+[AtlasScenario]
+public async Task Castle_gate_opens()
+{
+    BlockPos origin = World.Spawn.Offset(10, 0, 10);
+    int placed = World.PlaceSchematic("fixtures/castle-gate.json", origin);
+    Assert.True(placed > 0);
+    ...
+}
 ```
+
+Behavior worth knowing:
+
+- **Path resolution matches every other fixture path**: absolute, or relative to the test
+  assembly's directory; the `.json` extension is optional.
+- **Placement mirrors the engine's worldedit import**: blocks, decors, block entities
+  (with their saved data) and any entities stored in the schematic; blocks extend toward
+  positive X, Y and Z from the origin, in the origin's dimension.
+- **Replace mode**: by default the schematic's own stored replace mode is used
+  (`ReplaceAllNoAir` unless the exporting tool chose otherwise). The
+  `PlaceSchematic(path, origin, mode)` overload overrides it, e.g.
+  `EnumReplaceMode.ReplaceAll` stamps the schematic's full cuboid, clearing existing
+  blocks where the schematic has air.
+- A missing or malformed file fails with `AtlasSetupException` carrying the resolved path
+  and the engine's error.
+
+The division of labor: `[AtlasWorld(SaveFile = ...)]` loads a whole prebuilt world,
+`PlaceSchematic` stamps a single prebuilt structure into the running one.
 
 ## The game-thread contract
 

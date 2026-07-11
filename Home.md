@@ -6,14 +6,20 @@ lets you write deterministic scenarios in plain C# with xUnit.
 
 Atlas is generic: any Vintage Story mod is testable, with no dependency on any particular mod.
 
-**Current version: v0.6.0**, published on
-[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). Recent releases added world
-rollback (`[AtlasScenario(RollbackWorld = true)]`, a clean world roughly 25x faster than a
-host recycle), multi-process parallel execution (`atlas run --parallel`), a machine-readable
-CLI worker mode (`--worker`, JSONL events), the `atlas` CLI itself, pre-boot data file
-seeding (`[AtlasDataFiles]`), and prebuilt world saves (`[AtlasWorld(SaveFile = ...)]`). See
-the [changelog](https://github.com/Pixnop/Atlas/blob/main/CHANGELOG.md) for the full
-history.
+**Current version: v0.7.0**, published on
+[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). This release completes the
+world-isolation trilogy: `FreshWorld = true` boots a brand-new world on a recycled host,
+`RollbackWorld = true` restores the same world in place roughly 25x faster (now with
+visible degrades, a per-class isolation summary and an opt-in `StrictIsolation` mode), and
+the new `RestartWorld = true` restarts the server for real and carries the world over, for
+scenarios asserting on what actually persists. Also new: `atlas fixture` (builds the
+`.vcdbs` world fixtures `[AtlasWorld(SaveFile = ...)]` boots against, from an ordinary
+builder scenario), `IWorldSession.PlaceSchematic` (prebuilt structures in one line) and
+`atlas --version`. Earlier releases added multi-process parallel execution
+(`atlas run --parallel`), the machine-readable worker mode (`--worker`, JSONL events), the
+`atlas` CLI itself, pre-boot data file seeding (`[AtlasDataFiles]`), and prebuilt world
+saves. See the [changelog](https://github.com/Pixnop/Atlas/blob/main/CHANGELOG.md) for the
+full history.
 
 ## 15-line example
 
@@ -43,9 +49,9 @@ Run it with `dotnet test`. No client, no window, no manual server setup.
 | Page | Covers |
 |---|---|
 | [[Getting Started]] | Requirements, quickstart, first scenario, run |
-| [[Writing Scenarios]] | Attribute reference, time model, world isolation (rollback, fresh worlds) and fixtures, data file seeding, dimensions, test players, command results, the `Api` escape hatch |
+| [[Writing Scenarios]] | Attribute reference, time model, the world-isolation trilogy (fresh, rollback, restart), world fixtures and schematics, data file seeding, dimensions, test players, command results, the `Api` escape hatch |
 | [[Mod Staging]] | Folder/zip/dll staging, `AtlasMods`, the MSBuild `AtlasMod` sugar |
-| [[CLI]] | The `atlas run` reference, filtering and listing, worker mode and the JSONL protocol, multi-process `--parallel` execution |
+| [[CLI]] | The `atlas run` reference, filtering and listing, worker mode and the JSONL protocol, multi-process `--parallel` execution, authoring world fixtures with `atlas fixture` |
 | [[Architecture]] | The three layers, the game-thread pump, the bridge rendezvous |
 | [[CI Recipes]] | GitHub Actions recipe, version matrix, TRX output, parallel execution |
 | [[Compatibility]] | Supported Vintage Story versions, the weekly sweep |

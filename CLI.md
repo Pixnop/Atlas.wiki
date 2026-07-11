@@ -4,6 +4,8 @@ The `atlas` dotnet tool (NuGet package
 [Pixnop.Atlas.Cli](https://www.nuget.org/packages/Pixnop.Atlas.Cli)) runs the Atlas
 scenarios of a compiled test assembly without VSTest, through the same in-process xunit
 runner `dotnet test` would use. It builds nothing: point it at the compiled test assembly.
+Two commands: `run` executes scenarios, `fixture` authors a prebuilt world save from a
+builder scenario.
 
 ```sh
 dotnet tool install -g Pixnop.Atlas.Cli
@@ -12,17 +14,23 @@ atlas run bin/Debug/net10.0/MyMod.Scenarios.dll              # run everything, s
 atlas run bin/Debug/net10.0/MyMod.Scenarios.dll --filter Chest
 atlas run bin/Debug/net10.0/MyMod.Scenarios.dll --list       # discover only, no server boot
 atlas run bin/Debug/net10.0/MyMod.Scenarios.dll --parallel   # multi-process, one class per worker
+atlas fixture bin/Debug/net10.0/MyMod.Scenarios.dll \
+      --scenario BuildsCastleWorld --out fixtures/castle.vcdbs   # author a world fixture
+atlas --version                                              # print the tool version
 ```
 
-`run` needs `VINTAGE_STORY` set to the Vintage Story install directory, same as
-`dotnet test` (see [[Getting Started]]). The variable is validated up front, so a missing
-install fails fast at the CLI boundary instead of deep inside the first scenario's fixture.
+`run` and `fixture` need `VINTAGE_STORY` set to the Vintage Story install directory, same
+as `dotnet test` (see [[Getting Started]]). The variable is validated up front, so a
+missing install fails fast at the CLI boundary instead of deep inside the first scenario's
+fixture.
 
 ## atlas run
 
 Boots the embedded server in-process and executes the assembly's `[AtlasScenario]` methods
 sequentially, exactly like `dotnet test` would: same server, same world lifecycle, one live
-server per process. Output is a per-scenario PASS/FAIL line with duration, plus a summary.
+server per process. Output is a per-scenario PASS/FAIL line with duration, plus a summary;
+a scenario's non-empty test output (e.g. a rollback-degrade note, see
+[[Writing Scenarios]]) prints indented beneath its PASS/FAIL line.
 
 Exit codes (same contract in every mode):
 
@@ -94,15 +102,71 @@ Flag combination rules: `--parallel` is incompatible with `--worker` (workers ar
 spawns) and with `--list` (listing never spawns workers); `--worker-timeout` and `--trx`
 require `--parallel`; `--classes` requires `--worker`.
 
+## atlas fixture
+
+`atlas fixture` authors the prebuilt world save (`.vcdbs`) that
+`[AtlasWorld(SaveFile = "fixtures/castle.vcdbs")]` boots against, turning what used to be
+folklore (run a builder scenario, then harvest the save its graceful teardown wrote from
+the host's scratch data path) into a first-class command:
+
+```sh
+atlas fixture bin/Debug/net10.0/MyMod.Scenarios.dll \
+      --scenario BuildsCastleWorld --out fixtures/castle.vcdbs
+```
+
+**The builder-scenario contract.** The builder is an ordinary `[AtlasScenario]` on a class
+deriving from `AtlasScenarioBase`, whose side effect is building the world: place blocks,
+run commands, seed data. Nothing marks it as special; any scenario can be a builder.
+
+```csharp
+public class FixtureBuilders : AtlasScenarioBase
+{
+    [AtlasScenario]
+    public async Task BuildsCastleWorld()
+    {
+        World.PlaceSchematic("fixtures/castle.json", World.Spawn.Offset(20, 0, 20));
+        await World.ExecuteCommand("/time set day");
+        await World.Ticks(5);
+    }
+}
+```
+
+How the command behaves:
+
+- `--scenario <substring>` (required) selects the builder by display-name substring
+  (ordinal, case-insensitive) and must match exactly ONE scenario: zero or several matches
+  is a usage error listing the candidates (exit 2).
+- The run uses the same in-process mechanics as `atlas run --filter`. After the scenario
+  passes and the host tears down gracefully (the graceful shutdown is what makes the
+  engine persist the save), the persisted save is copied to `--out`.
+- `--out <path>` (required) is where the fixture is written. Parent directories are
+  created as needed; an existing file is only overwritten with `--force` (refusing without
+  it is a usage error, exit 2).
+- A failing builder writes nothing and exits 1, so a broken builder can never silently
+  produce a half-built fixture.
+
+Exit codes: 0 with the fixture written; 1 when the builder failed or left no save (no
+fixture is written then); 2 on usage errors.
+
+## --version
+
+`atlas --version` (or `atlas version`) prints the package version (the informational
+version without the `+sha` build metadata) and exits 0. It needs no scenario assembly and
+no `VINTAGE_STORY`.
+
 ## Option summary
 
 | Option | Modes | Meaning |
 |---|---|---|
-| `--filter <substring>` | all | Only scenarios whose display name contains the substring (ordinal, case-insensitive). |
-| `--list` | plain, worker | Print the discovered scenarios and exit without booting anything. |
-| `--worker` | worker | Report exclusively as JSONL v1 events on stdout; chatter goes to stderr. |
-| `--classes <A,B>` | worker | Run only these scenario classes (fully qualified names, exact match). |
-| `--parallel [N]` | parallel | Run the classes on N worker subprocesses; N defaults to min(cores / 2, class count). |
-| `--worker-timeout <s>` | parallel | Kill a worker stuck on one class for more than `<s>` seconds (default 600) and fail the class. |
-| `--trx <path>` | parallel | Write one aggregated VSTest-style TRX report covering every class. |
+| `--filter <substring>` | run: all | Only scenarios whose display name contains the substring (ordinal, case-insensitive). |
+| `--list` | run: plain, worker | Print the discovered scenarios and exit without booting anything. |
+| `--worker` | run: worker | Report exclusively as JSONL v1 events on stdout; chatter goes to stderr. |
+| `--classes <A,B>` | run: worker | Run only these scenario classes (fully qualified names, exact match). |
+| `--parallel [N]` | run: parallel | Run the classes on N worker subprocesses; N defaults to min(cores / 2, class count). |
+| `--worker-timeout <s>` | run: parallel | Kill a worker stuck on one class for more than `<s>` seconds (default 600) and fail the class. |
+| `--trx <path>` | run: parallel | Write one aggregated VSTest-style TRX report covering every class. |
+| `--scenario <substring>` | fixture | Required: display-name substring selecting the builder scenario; must match exactly one. |
+| `--out <path>` | fixture | Required: where to write the `.vcdbs` fixture; parent directories created as needed. |
+| `--force` | fixture | Overwrite an existing `--out` file. |
+| `--version` | all | Print the atlas version and exit (no assembly, no `VINTAGE_STORY`). |
 | `-h`, `--help` | all | Show usage. |
