@@ -6,20 +6,22 @@ lets you write deterministic scenarios in plain C# with xUnit.
 
 Atlas is generic: any Vintage Story mod is testable, with no dependency on any particular mod.
 
-**Current version: v0.7.0**, published on
-[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). This release completes the
-world-isolation trilogy: `FreshWorld = true` boots a brand-new world on a recycled host,
-`RollbackWorld = true` restores the same world in place roughly 25x faster (now with
-visible degrades, a per-class isolation summary and an opt-in `StrictIsolation` mode), and
-the new `RestartWorld = true` restarts the server for real and carries the world over, for
-scenarios asserting on what actually persists. Also new: `atlas fixture` (builds the
-`.vcdbs` world fixtures `[AtlasWorld(SaveFile = ...)]` boots against, from an ordinary
-builder scenario), `IWorldSession.PlaceSchematic` (prebuilt structures in one line) and
-`atlas --version`. Earlier releases added multi-process parallel execution
+**Current version: v0.8.0**, published on
+[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). This release makes world
+rollback universal: `RollbackWorld = true` now also rolls back joined test players
+(position, inventories, stats, per-player moddata; post-capture joiners removed cleanly)
+and every mini-dimension (boot-time pregenerated ones included), and mods keep their own
+SaveGame-keyed in-memory state in sync through the new `atlas:rollback:captured` /
+`atlas:rollback:restored` event-bus hooks (VintagestoryAPI types only, validated against a
+real consumer's dimension registry). Isolation costs are first-class too: restart and
+degrade costs land in the scenario's own test output and in the per-class isolation
+summaries, which `atlas run --parallel` now aggregates into its output and TRX report.
+Earlier releases completed the isolation trilogy
+(`FreshWorld`/`RollbackWorld`/`RestartWorld`), and added `atlas fixture` world-fixture
+authoring, `IWorldSession.PlaceSchematic`, multi-process parallel execution
 (`atlas run --parallel`), the machine-readable worker mode (`--worker`, JSONL events), the
-`atlas` CLI itself, pre-boot data file seeding (`[AtlasDataFiles]`), and prebuilt world
-saves. See the [changelog](https://github.com/Pixnop/Atlas/blob/main/CHANGELOG.md) for the
-full history.
+`atlas` CLI itself and pre-boot data file seeding (`[AtlasDataFiles]`). See the
+[changelog](https://github.com/Pixnop/Atlas/blob/main/CHANGELOG.md) for the full history.
 
 ## 15-line example
 

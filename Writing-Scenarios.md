@@ -146,8 +146,8 @@ still be running the abandoned scenario.
 
 | Mode | World | Server | Cost | Use when |
 |---|---|---|---|---|
-| `FreshWorld = true` | New | Rebooted | One full boot | The reset must cover everything: mod in-memory state, joined players, the world itself. |
-| `RollbackWorld = true` | Same, restored to its snapshot | Kept running | Roughly 25x cheaper than a boot | The scenario only pollutes world state and the mod under test keeps its state in the world. |
+| `FreshWorld = true` | New | Rebooted | One full boot | The reset must also cover mod in-memory state that neither follows chunk/entity lifecycle events nor resyncs through the rollback hooks. |
+| `RollbackWorld = true` | Same, restored to its snapshot | Kept running | Roughly 25x cheaper than a boot | The default fast reset: world state, joined players and mini-dimensions all return to the snapshot; the mod under test keeps its state in the world, follows lifecycle events, or resyncs through the rollback hooks. |
 | `RestartWorld = true` | Same, carried across a real restart | Genuinely rebooted | One graceful shutdown plus one full boot | The scenario asserts on what actually survives a save/load round trip. |
 
 The three modes are mutually exclusive: combining any two on the same scenario is a setup
@@ -162,14 +162,43 @@ baseline the other two modes are measured against, and the fallback when they do
 
 ### RollbackWorld: restore the same world in place
 
-`RollbackWorld = true` targets the common case where only world state needs resetting: it
-restores the class host's world to its snapshot without rebooting the server, measured at
-roughly 25x faster than a recycle on the baseline superflat world.
+`RollbackWorld = true` restores the class host's world to its snapshot without rebooting
+the server, measured at roughly 25x faster than a recycle on the baseline superflat world.
+Since 0.8.0 the rollback is universal: it covers joined test players and every
+mini-dimension, so the earlier guards are gone and player-hosting or
+mini-dimension-hosting classes roll back like any other.
 
-Prefer `RollbackWorld` when the scenario pollutes world state (blocks, block entities,
-spawned entities, chunk or savegame moddata) and the mod under test keeps its state in the
-world. Prefer `FreshWorld` when the reset must also cover what rollback does not restore,
-or when the class hits one of the stage 1 boundaries below.
+Prefer `RollbackWorld` whenever a snapshot restore is a sufficient reset; that is now the
+common case. Prefer `FreshWorld` when the reset must also cover one of the honest
+boundaries below, chiefly mod in-memory state the mod does not resync through the rollback
+hooks.
+
+**What a rollback restores.**
+
+- World state: blocks, block entities, chunk-stored entities, chunk moddata, savegame data
+  (`SaveGame.ModData`, spawn, entity id counters) and the calendar.
+- Every dimension: mini-dimension chunk columns round-trip through the snapshot,
+  boot-time pregenerated ones included.
+- Joined test players: position, watched attributes (health, saturation, custom mod trees,
+  merged key-by-key so behaviors that cached sub-tree references keep working),
+  inventories, world player data (game mode, move speed, picking range, spawn, hotbar
+  slot, deaths) and per-player moddata. Players that joined AFTER the snapshot was
+  captured are removed by the rollback, so the world returns exactly to its captured
+  population; their names are freed, so a later scenario can rejoin them as brand-new
+  players.
+- Cooperating mods: a mod whose in-memory state is keyed to SaveGame data resyncs it
+  through the `atlas:rollback:restored` hook. See Cooperating with rollback (mods) below.
+
+**The honest boundaries.** What a rollback does NOT restore:
+
+- Mod in-memory state, unless the mod resyncs it through the rollback hook: ModSystem
+  fields, statics and caches that ignore chunk/entity lifecycle events keep their
+  pre-rollback content. A mod with such state and no hook needs `FreshWorld`; Atlas
+  deliberately ships no detection heuristics for this case.
+- In-memory map chunk state (height maps, map moddata), which the engine keeps preferring
+  over the restored blobs.
+- For players: animation/interaction state (test players are headless) and
+  privileges/roles, which are host-scoped, not world state.
 
 **Lazy capture, and why ordering matters.** The snapshot is captured once per host, at the
 class's first rollback-enabled scenario: that scenario runs against the world exactly as
@@ -185,14 +214,16 @@ whatever the world looked like when the first rollback request captured it.
 internals drifting in a future game version), Atlas falls back to the full host recycle:
 the scenario still gets its clean world, just at `FreshWorld` cost instead of rollback
 cost. A rollback failure can slow a run down, never corrupt it. Since 0.7.0 the degrade is
-attached to the scenario's own test output, with the classified reason (players joined,
-mini-dimension chunks loaded, engine internals drifted, or a generic capture/restore
-failure), the one-line failure detail and the measured cost of the fallback recycle. That
-output travels inside the test result, so it shows up in the IDE test explorer, in the TRX
-report's per-test StdOut and under `atlas run`; the one-line stderr warning remains.
-Before 0.7.0 the stderr line was the only signal, invisible at normal `dotnet test`
-verbosity, so a suite could silently pay full recycles everywhere while the author
-believed rollback was active.
+attached to the scenario's own test output, with the classified reason (a mod rollback
+hook failure, engine internals drifted, or a generic capture/restore failure), the
+one-line failure detail and the measured cost of the fallback recycle. That output travels
+inside the test result, so it shows up in the IDE test explorer, in the TRX report's
+per-test StdOut and under `atlas run`; the one-line stderr warning remains. Before 0.7.0
+the stderr line was the only signal, invisible at normal `dotnet test` verbosity, so a
+suite could silently pay full recycles everywhere while the author believed rollback was
+active. The 0.7.0-era reasons `players joined` and `mini-dimension chunks loaded` are no
+longer produced (both cases roll back now); already-recorded summaries and logs keep their
+meaning.
 
 **StrictIsolation: the speedup as a contract.** For suites that treat the rollback speedup
 as a contract rather than an optimization, `[AtlasScenario(RollbackWorld = true,
@@ -204,40 +235,130 @@ crash during the rollback attempt is never re-labelled and keeps surfacing as
 `ServerCrashedException`. Setting `StrictIsolation` without `RollbackWorld` is a setup
 error (only a rollback request can degrade, so there is nothing to be strict about).
 
-**Per-class isolation summary.** When a scenario class hands its host off (to the next
-class, a fixture harvest or process exit), Atlas prints one stderr line with the class's
-isolation outcomes:
+**Per-class isolation summary, costs included.** When a scenario class hands its host off
+(to the next class, a fixture harvest or process exit), Atlas prints one stderr line with
+the class's isolation outcomes and their accumulated costs:
 
 ```
-[Atlas] isolation summary for MyMod.Tests.MyScenarios: 2 rollback(s) succeeded,
-1 degraded to a full host recycle (mini-dimension chunks loaded x1),
-0 FreshWorld recycle(s), 0 restart(s).
+[Atlas] isolation summary for MyMod.Tests.MyScenarios: 6 rollback(s) succeeded,
+1 degraded to a full host recycle (mod rollback hook failed x1; 7.2 s total),
+0 FreshWorld recycle(s), 2 restart(s) (14.1 s total).
 ```
 
 Classes that never requested rollback or restart isolation stay silent. This is the honest
-place to see the isolation cost, which per-test durations hide: the restore or recycle
-happens outside the timed test body.
+place to see the isolation cost, which per-test durations hide: the restore, recycle or
+restart happens outside the timed test body. Since 0.8.0 the costs are explicit: the
+degrade breakdown carries the total cost of the fallback recycles, and the restart count
+carries the total cost (shutdown + harvest + boot) of the class's restarts. Each completed
+restart also reports its measured cost in the requesting scenario's own test output, the
+same channel degrade reports use, so it lands in the IDE test explorer, the TRX per-test
+output and `atlas run`, not only at end of class. Under `atlas run --parallel` the
+summaries travel beyond stderr too: each worker emits them as `class-summary` protocol
+events, the orchestrator prints each one live, repeats them under an "Isolation
+summaries:" section in its final summary, and stores them as the aggregated TRX's
+run-level output.
 
-**Dogfooding lesson: pregenerate mini-dimensions on demand, not at boot.** Stage 1
-rollback covers dimension 0 only, so a single loaded chunk in a mini-dimension degrades
-every rollback of the class (the `mini-dimension chunks loaded` reason). The classic trap
-is a fixture mod that pregenerates its mini-dimensions at server boot: every class staging
-that mod silently loses rollback. Create mini-dimensions on demand, in the scenarios that
-actually need them, and keep the rollback-enabled classes on dimension 0.
+**Boot-time mini-dimension pregeneration no longer disqualifies rollback.** In 0.7.0, a
+fixture mod that pregenerated a mini-dimension at server boot silently degraded every
+rollback of every class staging it, the classic dogfooding trap. Since 0.8.0 those chunk
+columns are part of the snapshot, so pregenerating at boot is fine; creating
+mini-dimensions on demand remains a snapshot-size optimization, not a requirement.
 
-**Stage 1 boundaries.** Rollback is deliberately scoped in this release; the honest list:
+### Cooperating with rollback (mods)
 
-- Restored: blocks, block entities, chunk-stored entities, chunk moddata, savegame data
-  (`SaveGame.ModData`, spawn, entity id counters) and the calendar.
-- Dimension 0 only.
-- NOT restored: mod in-memory state that ignores chunk/entity lifecycle events (ModSystem
-  fields, statics, caches). A mod that keeps authoritative state in memory needs
-  `FreshWorld` for isolation.
-- NOT restored: in-memory map chunk state (height maps, map moddata), which the engine
-  keeps preferring over the restored blobs.
-- No test players: requesting a rollback on a class that has joined test players fails the
-  scenario with `AtlasSetupException`, because player entity state would not be rolled
-  back (players + rollback is a later stage). Use `FreshWorld` for those classes.
+A rollback restores the database and the live SaveGame, but it cannot know what a mod
+derived from them into memory. A mod whose in-memory state is keyed to SaveGame data
+desyncs on rollback unless it participates: the SaveGame snaps back to the captured
+baseline while the mod's memory still describes the post-capture world (a registration
+the restored world forgot, an id the restored allocator never handed out).
+
+**When a mod needs the hook, and when it does not.**
+
+- Needs it: registry-style in-memory state keyed on SaveGame data. A registry seeded from
+  a persisted manifest, an id allocator, a generated-markers store: anything a mod rebuilds
+  from `SaveGame.ModData` at boot.
+- Does not need it: state that follows chunk/entity lifecycle events (block entity state,
+  chunk moddata handlers, entity behaviors). The rollback drives unload and reload through
+  the engine's own paths, so the mod sees the same events as a normal save/load.
+- Neither lifecycle events nor a hook: that mod's in-memory state cannot be rolled back,
+  and Atlas deliberately ships no detection heuristics. Scenarios over such a mod use
+  `FreshWorld`.
+
+**The contract.** Atlas pushes two engine event-bus events, synchronously on the game
+thread. The event name plus the payload shape is the whole contract: a cooperating mod
+references only VintagestoryAPI (never an Atlas assembly), and the listener is inert
+outside Atlas runs, because the events never fire in production.
+
+| Event | When | Payload (`TreeAttribute`) |
+|---|---|---|
+| `atlas:rollback:captured` | Once per capture, right after the snapshot is in memory | `version` (int, 1), `generation` (int, increments per capture) |
+| `atlas:rollback:restored` | Every restore, AFTER the database and SaveGame globals (moddata included) are restored, and BEFORE any chunk column reloads | `version` (int, 1), `generation` (int, matching the capture), `restoreCount` (int, per generation, starting at 1) |
+
+The `restored` timing is the load-bearing promise: when the handler runs,
+`api.WorldManager.SaveGame` is already the restored object (the restore mutates the live
+instance in place) and no chunk-loaded handler or tick has observed the world yet, so the
+mod can resync before anything reads desynced state. The `captured` event is for the rarer
+mod whose state is NOT derivable from SaveGame data and that wants to pair its own cheap
+in-memory snapshot with Atlas's; most mods ignore it.
+
+Subscribing is one line in `StartServerSide`:
+
+```csharp
+api.Event.RegisterEventBusListener(OnRollbackRestored, 0.6, "atlas:rollback:restored");
+```
+
+Library mods that other mods build on should subscribe above the 0.5 default (0.6 here),
+mirroring `ExecuteOrder` at boot, so their state is coherent before their consumers'
+handlers run.
+
+**Write the handler as a reconciliation, not a boot re-hydrate.** The tempting shortcut,
+re-running the boot seed loop as-is, is wrong in both desync directions: it re-seeds (or
+refuses as duplicates) entries that are still live in memory, and it leaves post-capture
+registrations alive without releasing their ids or running their teardown. Model the
+handler on Manifold's real one, the first shipped consumer: refactor the boot hydrate into
+a re-runnable reconciliation with three passes (at boot the drop pass is a no-op, so it
+reduces to the original seed loop).
+
+```csharp
+private void OnRollbackRestored(string name, ref EnumHandling handling, IAttribute data)
+{
+    // The SaveGame is already the restored one; reconcile memory against it.
+    var manifest = LoadManifestFromSaveGame(); // the same read the boot seed uses
+
+    // 1. Drop: purge every registration the restored manifest does not describe,
+    //    through the mod's OWN teardown path, so ids are released, Destroyed fires
+    //    and per-record cleanup runs. This forgets everything created after the
+    //    capture, id reservations included.
+    foreach (var record in registry.All.Where(r => !manifest.Describes(r)))
+        registry.Purge(record.Code);
+
+    // 2. Keep: records matching the restored manifest stay untouched. They carry
+    //    in-memory configuration the manifest does not persist, and their state is
+    //    coherent with the restored world.
+
+    // 3. Re-seed: manifest entries memory lacks (a removal the rollback undid),
+    //    exactly as at boot; then reload dependent stores from the restored moddata.
+    foreach (var entry in manifest.Entries.Where(e => registry.Get(e.Code) is null))
+        registry.SeedFromManifest(entry);
+
+    generatedColumns.LoadFromBytes(sapi.WorldManager.SaveGame.GetData("mymod:genchunks"));
+}
+```
+
+**Failure semantics.** The engine's event bus has no per-listener try/catch, so a handler
+exception propagates into Atlas's push: the rollback degrades fail-closed to a full host
+recycle under the `mod rollback hook failed` reason (the mod's exception type and message
+embedded in the report), and fails the scenario under `StrictIsolation`. Do not swallow
+exceptions to keep the rollback alive: a half-resynced mod is exactly the state rollback
+exists to prevent, and the full recycle rebuilds the mod from scratch anyway.
+
+**Validated on a real consumer.** The contract shipped against Manifold's real dimension
+registry (a registry plus id allocator seeded from a SaveGame manifest, mini-dimensions
+pregenerated at boot). With the reconciliation handler in place, the historical desync is
+provably gone: a dimension whose first incarnation only a rollback removed can be
+re-created under the same code, where it was historically refused as a duplicate. The
+flipped suite ran 13 rollbacks with zero degrades under `StrictIsolation`, with restores
+measured around 0.15 s.
 
 ### RestartWorld: the persistence round trip
 
@@ -288,10 +409,13 @@ Semantics worth knowing:
   the scenario hard, so there is nothing to be strict about.
 - **Joined test players do NOT survive a restart**: their connections die with the host.
   Requesting a restart on a class that has joined test players fails the scenario with an
-  `AtlasSetupException` (mirroring the rollback guard) rather than silently dropping them.
-  Re-join players after the restart, or use `FreshWorld` when the carried-over world is
-  not actually needed.
-- Completed restarts are counted in the per-class isolation summary (`N restart(s)`).
+  `AtlasSetupException` rather than silently dropping them. Re-join players after the
+  restart, use `RollbackWorld` (player-aware since 0.8.0) when a restored world is enough,
+  or use `FreshWorld` when the carried-over world is not actually needed.
+- **The restart's cost is visible**: each completed restart is reported in the requesting
+  scenario's own test output with its measured cost (shutdown + harvest + boot), paid
+  outside the scenario's reported duration, and counted with a running cost total in the
+  per-class isolation summary (`2 restart(s) (14.1 s total)`).
 
 ## World fixtures (prebuilt saves)
 
@@ -511,7 +635,9 @@ engine-side symptom:
   the first player mid-scenario; Atlas rejects the duplicate up front instead. Note that the
   world is shared by every scenario in a class (see World lifecycle above), so a player joined by
   an earlier scenario still counts: reuse the `ITestPlayer` it got back (share it via a field),
-  pick another name, or isolate the scenario with `[AtlasScenario(FreshWorld = true)]`.
+  pick another name, or isolate the scenario with `[AtlasScenario(FreshWorld = true)]`. A
+  rollback also frees names: players that joined after the snapshot was captured are removed
+  by the rollback and can rejoin as brand-new players.
 - **Names must satisfy the engine's rule**: letters, digits, underscores and dashes only, 16
   characters at most. The engine rejects anything else at the identification step, which
   surfaces as a join timeout; the diagnosis names this rule as the most likely cause.
