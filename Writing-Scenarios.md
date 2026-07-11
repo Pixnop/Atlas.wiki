@@ -251,19 +251,27 @@ reload) are finally writable. Neither of the other modes exercises this path: `F
 throws the world away, and `RollbackWorld` restores state without restarting the server.
 
 ```csharp
-[AtlasScenario]
-public async Task Write_state_the_mod_persists() { ... }
+// Seed the state at class-fixture boot (from your test fixture mod, or an
+// [AtlasDataFiles]-seeded config the mod reads in StartServerSide), NOT from
+// an earlier scenario in the same class: xUnit gives no execution-order
+// guarantee within a class, so a seed-then-restart scenario pair can run in
+// either order and fail intermittently.
 
 [AtlasScenario(RestartWorld = true)]
-public async Task State_survives_a_server_restart()
+public async Task Seeded_state_survives_a_server_restart()
 {
-    // Runs on a genuinely rebooted server; the world (including what the
-    // previous scenario wrote) went through a real save/load round trip.
+    // Runs on a genuinely rebooted server; everything the fixture wrote at
+    // boot (plus anything persisted since) went through a real save/load
+    // round trip.
 }
 ```
 
 Semantics worth knowing:
 
+- **No intra-class ordering**: xUnit does not guarantee scenario execution order within a
+  class, and runners differ (plain `dotnet test`, IDE explorers and `atlas run` can each pick
+  a different order). Never depend on an earlier scenario having seeded state for a restart
+  scenario; seed at fixture boot instead.
 - **Cost: one graceful shutdown plus one full boot**, the same order of magnitude as
   `FreshWorld`. That is the point, not a defect: the boot IS the round trip under test. If
   the restart scenario is the first of its class (or the class does not own the live host
