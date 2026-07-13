@@ -8,32 +8,30 @@ embedded server:
 
 | Version | Status | Notes |
 |---------|--------|-------|
-| 1.22.3 | Compatible | All E2E scenarios green |
+| 1.22.3 | Compatible | All E2E scenarios green, tested on every push |
 | 1.22.2 | Compatible | All E2E scenarios green, tested on every push |
 | 1.22.1 | Compatible | All E2E scenarios green, tested on every push |
 | 1.22.0 | Compatible | All E2E scenarios green, tested on every push |
-| 1.21.7 | Incompatible (API) | Build fails: the server exit lifecycle Atlas hooks (`EnumExitMode`, `GameExitState`, `ServerMain.exitState`) does not exist before 1.22 |
-| 1.20.12 | Incompatible (API) | Build fails: same missing exit lifecycle API as 1.21.7 |
-| 1.19.8 | Incompatible (API) | Build fails: same as above, plus `ServerMain.PreLaunch` and the `ServerProgramArgs` boot signature differ |
-| 1.18.15 | Incompatible (API) | Build fails: same as above, plus `Vintagestory.API.Common.Func` collides with `System.Func` |
+| 1.21.7 | Compatible | All E2E scenarios green, tested on every push (the CI-verified 1.21 version) |
+| 1.20.12 | Best effort | Full E2E suite green when rebuilt against its dlls; verified on the weekly sweep, not per push |
+| 1.19.8 | Not supported | Rejected at boot: `ServerMain.PreLaunch` and the `ServerProgramArgs` boot signature differ beyond what the shim bridges |
+| 1.18.15 | Not supported | Rejected at boot: same as above, plus `Vintagestory.API.Common.Func` collides with `System.Func` |
 
 Each row is the latest patch of its minor available on the stable CDN; 1.18.0 through 1.18.7
 predate the game's .NET migration and ship under a different server archive entirely. The
-supported floor is therefore **Vintage Story 1.22.0**. The table reflects the sweep run of
-2026-07-03.
+supported floor is **Vintage Story 1.21.0** since Atlas 0.9.0 (issue #15): the entire
+compile-level gap below 1.22 was the server exit lifecycle, now owned by the runtime shim
+`EngineCompat` (exit-state field, `Stop` signature, network version read from the loaded
+engine's metadata), boot-validated fail-fast on engines whose layout drifted.
 
-## What "incompatible (API)" means
+## Below the floor
 
-The sweep classifies a version as `incompatible (API)` specifically when the **build step
-itself fails** against that version's `VintagestoryAPI.dll` and `VintagestoryLib.dll` (as
-opposed to a build that succeeds but an E2E test that fails, which is classified `partial`).
-For every version below 1.22.0, the failure is the same root cause: Atlas's boot path uses
-the exit-lifecycle API introduced in Vintage Story 1.22 (`EnumExitMode`, `GameExitState`,
-`ServerMain.exitState`), which does not exist in earlier versions. Supporting 1.21.x and
-below would mean isolating those calls behind a version-adaptive shim (reflection or
-compile-time abstraction) rather than a rewrite. See
-[issue #15](https://github.com/Pixnop/Atlas/issues/15) for the open question of whether
-demand justifies that maintenance cost.
+For 1.19.x and older, the boot API changes shape beyond what reflection can reasonably
+bridge (`ServerMain.PreLaunch`, the `ServerProgramArgs` signature), so Atlas rejects those
+versions up front with an `AtlasSetupException` citing the floor. One caveat below 1.22: the
+verified flow rebuilds Atlas against the target install's own dlls (the documented
+`VINTAGE_STORY` flow); running the prebuilt NuGet binaries on an older engine is designed
+for but has no CI lane yet.
 
 ## How the weekly sweep works
 

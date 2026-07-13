@@ -2,10 +2,10 @@
 
 ## Requirements
 
-- A Vintage Story 1.22.x install (server or client, either works: Atlas only needs
-  `VintagestoryAPI.dll` and the game's own libraries). 1.22.0 is the hard floor: earlier
-  versions lack the server exit lifecycle API Atlas hooks. See [[Compatibility]] for the full
-  per-version sweep results.
+- A Vintage Story 1.21+ install (server or client, either works: Atlas only needs
+  `VintagestoryAPI.dll` and the game's own libraries). 1.21.0 is the floor since Atlas 0.9.0
+  (1.22.x and 1.21.7 are CI-verified on every push, 1.20.x works best effort); 1.19.x and
+  older are rejected at boot. See [[Compatibility]] for the full per-version sweep results.
 - The `VINTAGE_STORY` environment variable set to the folder containing `VintagestoryAPI.dll`.
 - .NET 10 SDK.
 
