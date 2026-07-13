@@ -84,6 +84,41 @@ scenario is the game thread's own queue. If the game thread itself is the thing 
 stuck, that continuation never drains and the test hangs forever instead of failing. Atlas
 enforces `TimeoutMs` from an independent watchdog thread instead.
 
+### `[AtlasTheory]` (method level)
+
+The theory-style counterpart to `[AtlasScenario]`, contributed by Seggr (Atlas's first
+external contribution). Combine it with `[InlineData]`, `[MemberData]` or any other xUnit
+`DataAttribute`, and each data row runs as its own scenario on the embedded server's game
+thread, with the row's values in its display name and rows passing or failing
+independently:
+
+```csharp
+[AtlasTheory]
+[InlineData("game:chest-east")]
+[InlineData("game:chest-west")]
+public async Task Chest_is_placeable(string chestCode)
+{
+    BlockPos pos = World.Spawn.Offset(1, 1, 0);
+    World.SetBlock(chestCode, pos);
+    await World.Ticks(5);
+    Assert.Equal(chestCode, World.BlockAt(pos).Code.ToString());
+}
+```
+
+Behavior worth knowing:
+
+- **Same settings as `[AtlasScenario]`, applied per row.** `FreshWorld`, `RollbackWorld`,
+  `RestartWorld`, `StrictIsolation` and `TimeoutMs` mirror `[AtlasScenario]` exactly. Each
+  data row is a full scenario of its own, so a world flag buys its isolation for every row,
+  and the same mutual exclusions apply.
+- **xUnit's own theory behavior is inherited, not reimplemented.** Serializable rows are
+  pre-enumerated at discovery time into one test case each, so they appear individually in
+  VS Test Explorer; non-serializable data falls back to xUnit's standard
+  runtime-enumerating test case; a theory with no data fails with xUnit's own
+  "No data found for ..." error.
+- **Rows run sequentially**, like every other scenario of a class, and
+  `atlas run --parallel` keeps a theory's rows together with their class's worker.
+
 ## IWorldSession surface
 
 `AtlasScenarioBase.World` (an `IWorldSession`) is the entry point. Every member runs on the
@@ -240,23 +275,37 @@ error (only a rollback request can degrade, so there is nothing to be strict abo
 the class's isolation outcomes and their accumulated costs:
 
 ```
-[Atlas] isolation summary for MyMod.Tests.MyScenarios: 6 rollback(s) succeeded,
-1 degraded to a full host recycle (mod rollback hook failed x1; 7.2 s total),
-0 FreshWorld recycle(s), 2 restart(s) (14.1 s total).
+[Atlas] isolation summary for MyMod.Tests.MyScenarios: 1 capture (1.2 s), 3 rollback(s)
+succeeded (0.4 s total), 1 degraded to a full host recycle (mod rollback hook failed x1;
+7.2 s total), 0 FreshWorld recycle(s), 2 restart(s) (14.1 s total).
 ```
 
-Classes that never requested rollback or restart isolation stay silent. This is the honest
-place to see the isolation cost, which per-test durations hide: the restore, recycle or
-restart happens outside the timed test body. Since 0.8.0 the costs are explicit: the
-degrade breakdown carries the total cost of the fallback recycles, and the restart count
-carries the total cost (shutdown + harvest + boot) of the class's restarts. Each completed
-restart also reports its measured cost in the requesting scenario's own test output, the
-same channel degrade reports use, so it lands in the IDE test explorer, the TRX per-test
-output and `atlas run`, not only at end of class. Under `atlas run --parallel` the
+Since 0.9.0 the summary is emitted whenever the class ran ANY isolation mode; only classes
+that never requested isolation stay silent. That closes two observability gaps:
+
+- **FreshWorld-only classes are no longer silent.** They report their recycle count and
+  measured cost, e.g. `2 FreshWorld recycle(s) (14.2 s total)`; the recycle is measured in
+  the registry the same way restarts are.
+- **The lazy first capture of a rollback class is its own line item** instead of being
+  folded into the rollback count, so N rollback scenarios no longer read as N-1 restores:
+  the summary starts with e.g. `1 capture (1.2 s), 3 rollback(s) succeeded (0.4 s total)`
+  and the arithmetic is self-explanatory. Successful restores carry their measured total
+  too. (Before 0.9.0 the same class summarized as `3 rollback(s) succeeded, ...` with the
+  capture invisible inside the count.)
+
+This is the honest place to see the isolation cost, which per-test durations hide: the
+restore, recycle or restart happens outside the timed test body. Since 0.8.0 the costs are
+explicit: the degrade breakdown carries the total cost of the fallback recycles, and the
+restart count carries the total cost (shutdown + harvest + boot) of the class's restarts.
+Each completed restart also reports its measured cost in the requesting scenario's own test
+output, the same channel degrade reports use, so it lands in the IDE test explorer, the TRX
+per-test output and `atlas run`, not only at end of class. Under `atlas run --parallel` the
 summaries travel beyond stderr too: each worker emits them as `class-summary` protocol
 events, the orchestrator prints each one live, repeats them under an "Isolation
 summaries:" section in its final summary, and stores them as the aggregated TRX's
-run-level output.
+run-level output. The `class-summary` event follows the widened emission rule (it fires for
+FreshWorld-only classes as well) and its `summary` string uses the new wording, but the
+event's fields and `v` (still 1) are unchanged, per the protocol's additive rules.
 
 **Boot-time mini-dimension pregeneration no longer disqualifies rollback.** In 0.7.0, a
 fixture mod that pregenerated a mini-dimension at server boot silently degraded every
@@ -569,6 +618,25 @@ Several players can be joined into the same world, one `JoinPlayer` call per dis
 rides its own dummy socket on the embedded server, so joined players coexist and act
 independently (own connection, own inventory, own entity) - enough for player-to-player
 interaction scenarios.
+
+**Joined players reach the Playing client state.** Since 0.9.0, `JoinPlayer` completes the
+engine's own join sequence (it sends the real `ClientLoaded`/`PlayerReady` packets after
+the inventory wait, so the server runs its own transition), and a joined test player ends
+up in `EnumClientState.Playing` instead of sitting one state short of visible. Joined
+players are therefore seen by everything that filters on `ConnectedClient.IsPlayingClient`
+or counts Playing players (distance-based throttling, `GetPlayersAround`/`NearestPlayer`,
+playing-count broadcasts), and the engine's `PlayerNowPlaying` (and, on 1.22+,
+`PlayerReady`) events fire exactly as for a real client. The higher fidelity has observable
+side effects: the join is announced in chat, the server streams world updates to the
+player's inert dummy buffers, natural entity spawning considers test players, and test
+players become valid interaction targets. Playing is the default with no opt-out: the
+packets were originally skipped as out of scope, not because of a technical constraint, and
+the decompiled 1.20.12/1.21.7/1.22.3 handlers confirmed every post-transition engine path
+is safe for the dummy socket. A player kicked by a mod DURING the join keeps the earlier
+behavior: `JoinPlayer` returns, the player never reaches `Playing`, and the kick is
+observed via `ITestPlayer.IsConnected` (see Kicks below). A joined player that stays
+registered without reaching `Playing` fails fast with an actionable `AtlasSetupException`
+(engine drift diagnosis).
 
 ```csharp
 [AtlasScenario]

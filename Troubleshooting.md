@@ -111,6 +111,18 @@ export VINTAGE_STORY=/opt/vintagestory
   xUnit test; the class host is marked dead the same way, so remaining scenarios in the class
   fail fast with a clear message rather than cascading into opaque timeouts.
 
+Since 0.9.0, `ServerCrashedException` also covers ENGINE-initiated shutdowns. When the
+engine stops itself (its reaction to an unhandled exception in one of its own server
+threads: "Caught unhandled exception in thread '...'", stop reason "Exception during
+Process"), `ServerMain.Process()` becomes a silent sleep loop; earlier Atlas versions spun
+on it forever, so any engine crash surfaced as a `TimeoutMs` hang instead of a red test.
+The game-thread pump now notices the engine's stop, faults pending tick waiters with the
+real cause, and fails the scenario promptly with a `ServerCrashedException` whose message
+points at the server's own logs (`server-main.log` in the scenario's scratch data path):
+the engine keeps the stop reason and the failing thread's stack only there, so that log is
+where the diagnosis lives. Atlas's own stop paths are unaffected: they cancel the pump
+before ever calling the engine's `Stop`.
+
 ## The VS shutdown NRE flake
 
 Vintage Story (confirmed on 1.22.2 and 1.22.3) has a known shutdown flake in the embedded

@@ -102,6 +102,15 @@ listener that feeds `Ticks`/`Until`.
   inside the owning xUnit test; `HostRegistry.MarkDead` marks the class host dead so
   remaining scenarios in the class fail fast with a clear message instead of cascading into
   opaque timeouts.
+- **Engine-initiated shutdown**: when the engine stops itself (its reaction to an unhandled
+  exception in one of its server threads), `ServerMain.Process()` becomes a silent sleep
+  loop. Since 0.9.0 the pump watches the engine's public `stopped` flag and records a stop
+  Atlas did not request as a host crash: pending tick waiters are faulted with the real
+  cause and the scenario fails promptly with `ServerCrashedException` pointing at the
+  server's own logs (`server-main.log` in the scratch data path, where the engine keeps the
+  stop reason and the failing thread's stack), instead of spinning until the watchdog turns
+  the crash into a timeout. Atlas's own stop paths are unaffected: they cancel the pump
+  before ever calling the engine's `Stop`.
 - **Mod load failure**: fixture startup fails with `AtlasSetupException`, carrying the mod
   loader's own report, instead of a downstream timeout.
 - **Concurrent host request**: `HostRegistry.GetOrCreateAsync` throws `AtlasSetupException` if
