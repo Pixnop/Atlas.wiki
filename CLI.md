@@ -4,8 +4,8 @@ The `atlas` dotnet tool (NuGet package
 [Pixnop.Atlas.Cli](https://www.nuget.org/packages/Pixnop.Atlas.Cli)) runs the Atlas
 scenarios of a compiled test assembly without VSTest, through the same in-process xunit
 runner `dotnet test` would use. It builds nothing: point it at the compiled test assembly.
-Two commands: `run` executes scenarios, `fixture` authors a prebuilt world save from a
-builder scenario.
+Three commands: `run` executes scenarios, `fixture` authors a prebuilt world save from a
+builder scenario, and `diff` compares two TRX reports for differential testing.
 
 ```sh
 dotnet tool install -g Pixnop.Atlas.Cli
@@ -16,13 +16,15 @@ atlas run bin/Debug/net10.0/MyMod.Scenarios.dll --list       # discover only, no
 atlas run bin/Debug/net10.0/MyMod.Scenarios.dll --parallel   # multi-process, one class per worker
 atlas fixture bin/Debug/net10.0/MyMod.Scenarios.dll \
       --scenario BuildsCastleWorld --out fixtures/castle.vcdbs   # author a world fixture
+atlas diff baseline.trx candidate.trx                       # compare two runs, no server boot
 atlas --version                                              # print the tool version
 ```
 
 `run` and `fixture` need `VINTAGE_STORY` set to the Vintage Story install directory, same
 as `dotnet test` (see [[Getting Started]]). The variable is validated up front, so a
 missing install fails fast at the CLI boundary instead of deep inside the first scenario's
-fixture.
+fixture. `diff` needs neither `VINTAGE_STORY` nor a scenario assembly: it reads only the two
+TRX files.
 
 ## atlas run
 
@@ -148,6 +150,58 @@ How the command behaves:
 Exit codes: 0 with the fixture written; 1 when the builder failed or left no save (no
 fixture is written then); 2 on usage errors.
 
+## atlas diff
+
+`atlas diff <baseline.trx> <candidate.trx>` compares two TRX reports and buckets what
+changed between them. It makes differential testing first class: the pattern it grew out of
+is running the same suite against a baseline and against a candidate (StratumParity runs it
+against vanilla Vintage Story and against the Stratum fork on every push) and gating on the
+outcome comparison, which used to be hand-rolled scripts.
+
+```sh
+atlas diff vanilla.trx fork.trx
+atlas diff vanilla.trx fork.trx --json > diff.json
+```
+
+It reads only the two files: no server, no scenario assembly, no `VINTAGE_STORY`. It works on
+the TRX `atlas run --parallel --trx` writes and tolerates any spec-conforming TRX, including
+the one plain `dotnet test --logger trx` produces.
+
+**How tests are matched.** Comparison is keyed by test name exactly as the TRX reports it.
+Theory rows carry their arguments in the name, so every `[AtlasTheory]`/`[Theory]` row diffs
+on its own. Duplicate names (one per rerun attempt) merge worst-outcome-first, so a flaky
+test that failed once and passed on retry compares as a failure.
+
+**Categories.** Every change is bucketed into one of:
+
+| Category | Meaning |
+|---|---|
+| New failures | Failed in the candidate; passed, skipped, or absent in the baseline. |
+| Fixed | Failed in the baseline, passed in the candidate. |
+| Vanished | Present in the baseline, absent from the candidate. |
+| New tests | Absent from the baseline, present in the candidate. |
+| Still failing | Failed in both. |
+| Duration shifts | Between two runs that both passed: at least 2x AND at least 500 ms apart, both directions reported, informational only (conservative on purpose, never gates). |
+
+The console report is a summary line plus compact per-category listings; an empty category
+prints nothing. `--json` replaces the console report with a stable machine shape, versioned
+like the worker protocol (`v: 1` first, additive evolution only, every category key always
+present so consumers never branch on absence).
+
+**Exit codes gate differential CI directly:**
+
+| Code | Meaning |
+|---|---|
+| 0 | No regressions. |
+| 1 | At least one regression: a new failure or a vanished test, and nothing else counts (a duration shift or a still-failing test does not gate). |
+| 2 | Usage error or unreadable input. |
+
+So `atlas diff vanilla.trx fork.trx` IS the parity gate: a green baseline run and a candidate
+run, then one diff whose exit code fails the build the moment the candidate regresses relative
+to the baseline. The full contract (matching rules, the exact JSON shape, the duration-shift
+thresholds) lives in the repo:
+[docs/specs/2026-07-14-diff-command.md](https://github.com/Pixnop/Atlas/blob/main/docs/specs/2026-07-14-diff-command.md).
+
 ## --version
 
 `atlas --version` (or `atlas version`) prints the package version (the informational
@@ -168,5 +222,6 @@ no `VINTAGE_STORY`.
 | `--scenario <substring>` | fixture | Required: display-name substring selecting the builder scenario; must match exactly one. |
 | `--out <path>` | fixture | Required: where to write the `.vcdbs` fixture; parent directories created as needed. |
 | `--force` | fixture | Overwrite an existing `--out` file. |
+| `--json` | diff | Emit the comparison as a versioned JSON document instead of the console report. |
 | `--version` | all | Print the atlas version and exit (no assembly, no `VINTAGE_STORY`). |
 | `-h`, `--help` | all | Show usage. |

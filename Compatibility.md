@@ -28,10 +28,66 @@ engine's metadata), boot-validated fail-fast on engines whose layout drifted.
 
 For 1.19.x and older, the boot API changes shape beyond what reflection can reasonably
 bridge (`ServerMain.PreLaunch`, the `ServerProgramArgs` signature), so Atlas rejects those
-versions up front with an `AtlasSetupException` citing the floor. One caveat below 1.22: the
-verified flow rebuilds Atlas against the target install's own dlls (the documented
-`VINTAGE_STORY` flow); running the prebuilt NuGet binaries on an older engine is designed
-for but has no CI lane yet.
+versions up front with an `AtlasSetupException` citing the floor. Running a prebuilt Atlas
+binary on an engine other than the one it was built against used to carry a caveat here
+("designed for but no CI lane yet"); since 0.10.0 that path is auto-staged at launch and
+proven by a per-push CI lane. See Multi-install runs below.
+
+## Multi-install runs: no rebuild needed
+
+Repointing `VINTAGE_STORY` at a different install (another game version, or a server fork
+like Stratum) does not require rebuilding the test project. Since 0.10.0 (issue #49) Atlas
+auto-stages the engine assembly at launch, so a suite built once runs against whichever
+install the variable points at.
+
+**The trap it removes.** The test output carries its own `VintagestoryAPI.dll` copy, and
+that copy wins assembly probing, so it mixes with the target install's `VintagestoryLib`: on
+a same-version fork the boot dies with a cryptic `MissingFieldException`, and across versions
+the game thread's own JIT loads `VintagestoryLib` against the stale copy and kills the whole
+testhost with a raw `TypeLoadException` before a single Atlas frame runs. In-process
+redirection cannot fix it (the default binder prefers the app-path copy for a colliding
+simple name), so Atlas rewrites the copy itself.
+
+**How auto-staging works.** A module initializer runs before anything can bind the copy
+(Atlas.XUnit's fires at xUnit discovery, Atlas's own covers direct `ServerHost` flows) and
+rewrites the test-output `VintagestoryAPI.dll` and its `.pdb` as a unit from the target
+install, through same-directory temp files and atomic renames, with a one-line stderr notice.
+When staging is genuinely impossible (the stale copy already bound because engine types were
+JITted before any Atlas code ran, a read-only test output, or an install shipping no
+`VintagestoryAPI.pdb`), the boot fails fast with an `AtlasSetupException` naming both file
+identities and the remedies; an already-bound copy is still re-staged on disk, so a plain
+re-run recovers without a rebuild. When the copies are already identical (the documented
+rebuild flow) staging is a no-op and behavior is byte-for-byte unchanged.
+
+**The supported pattern: build newest, run older.** Direction matters, because of the second
+file the game provides. The test output's `Newtonsoft.Json.dll` is the BUILD-time install's
+game build (13.0.4 on 1.22.x, 13.0.3 on 1.21.x/1.20.x, same 13.0.0.0 assembly identity), and
+the VSTest host binds it at process start for its own protocol, before any staging trigger
+could run. So:
+
+- **Build against the newest engine you target and run everywhere older.** The newer
+  Newtonsoft build is a superset for the older engine, and the whole matrix runs green:
+  measured, the full engine E2E suite built once on 1.22.3 runs 105/105 on 1.21.7 AND
+  1.20.12, plus the samples, without a rebuild.
+- **The reverse is refused up front.** A floor-built output on a newer engine dies because
+  the newer engine binds Newtonsoft members its own build added (`JToken.WriteTo(JsonWriter)`
+  on 1.22.3 killed every boot in measurement), so the boot preflight fails fast with both
+  file versions and the remedies named, and still re-stages the copy on disk so a plain
+  re-run (or a rebuild) recovers. This is the honest limitation: auto-staging carries you
+  down the version range from one build, not up it.
+
+The per-push `prebuilt-cross-install` CI lane proves the supported path from one build: the
+samples built once against 1.22.3 run unmodified (`--no-build`) on 1.21.7, again on 1.21.7
+(idempotence), and back on 1.22.3, with byte-identity asserts on the staged copy. This is
+what closes the old "no CI lane yet" caveat, and it removes the per-install rebuild that a
+single-`VINTAGE_STORY` differential CI used to pay (StratumParity's vanilla-plus-fork CI had
+doubled its time on it).
+
+One boundary still holds: auto-staging swaps the engine assembly, it does not invent engine
+surface. A scenario body that calls an API member only the newer engine has still fails on
+the older one with a `MissingMethodException`, and enum values or field/property shapes that
+shifted across versions must go through `EngineCompat` (see [[Writing Scenarios]] for the
+cross-version authoring rules).
 
 ## How the weekly sweep works
 

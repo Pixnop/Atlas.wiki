@@ -140,6 +140,7 @@ game thread.
 | `ExecuteCommand(command)` | Action | `await`; runs a server command as the console and returns a `CommandResult`. See Command results below. |
 | `Ticks(count)` | Time | `await`; waits for `count` server ticks. |
 | `Until(predicate, timeoutTicks = 600)` | Time | `await`; polls `predicate` once per tick, throws `ScenarioTimeoutException` on timeout. |
+| `EntitySimulationTicks` | Time | Monotonic count of the embedded server's real entity-simulation ticks. See The tick contract below. |
 | `JoinPlayer(name)` | Action | `await`; joins a headless test player. See Test players below. |
 | `StatsOf(entity)` | Query | Read-only stats view over any entity. See Test players below. |
 
@@ -155,14 +156,50 @@ back except the server itself.
 - `await World.Until(predicate, timeoutTicks = 600)`: polls `predicate` once per tick until it
   returns true, or throws `ScenarioTimeoutException` (carrying the number of ticks waited)
   once `timeoutTicks` elapses.
+- `World.EntitySimulationTicks`: a monotonic counter of the embedded server's real
+  entity-simulation ticks. Read it before and after a stretch of `Ticks(n)` and the delta is
+  the exact number of entity-simulation ticks the server ran, so an entity-tick-frequency
+  probe (a counting behavior on a spawned entity, say) can `Assert.Equal(counterDelta,
+  probeTicks)` instead of settling for a ratio.
 
-Both are **tick-based**, not wall-clock: they only make progress while the server is actually
-ticking. This is different from `TimeoutMs` on `[AtlasScenario]`, which is a wall-clock
-watchdog running on an independent thread, specifically to catch the case where ticking
-itself has stalled (host-dead semantics): once the watchdog fires, the scenario fails with
-`ScenarioTimeoutException` and `HostRegistry` marks the class host dead, so every later
-scenario in that class fails fast instead of trying to reuse a host whose game thread may
-still be running the abandoned scenario.
+Both `Ticks` and `Until` are **tick-based**, not wall-clock: they only make progress while
+the server is actually ticking. This is different from `TimeoutMs` on `[AtlasScenario]`, which
+is a wall-clock watchdog running on an independent thread, specifically to catch the case
+where ticking itself has stalled (host-dead semantics): once the watchdog fires, the scenario
+fails with `ScenarioTimeoutException` and `HostRegistry` marks the class host dead, so every
+later scenario in that class fails fast instead of trying to reuse a host whose game thread
+may still be running the abandoned scenario.
+
+### The tick contract
+
+Vintage Story has **no fixed simulation step**. One Atlas tick is one fire of the engine's
+1ms game-tick listener, at most one per `ServerMain.Process()` pass; at the engine's default
+33.33ms pacing a pass, an Atlas tick and an entity-simulation tick (a separate 20ms-stride
+server system) happen to line up 1:1, but that alignment is emergent from the default pacing,
+not a promise the engine makes. So `await World.Ticks(n)` guarantees the server advanced `n`
+game-tick fires and no more: it does NOT guarantee `n` entity-simulation ticks, `n` of any
+other system's ticks, or any wall-clock duration. When you need the entity-simulation count
+exactly, read `World.EntitySimulationTicks` rather than inferring it from `Ticks(n)`.
+`Ticks(n)` semantics are deliberately unchanged; the counter is the addition.
+
+`EntitySimulationTicks` reads the engine's own record of the entity-simulation system's last
+tick, sampled once per pass, so it observes every fire exactly once and the counter delta is
+exact for an unthrottled entity on every supported engine. One caveat when a server fork
+throttles entity ticks by distance (the Stratum distance-band throttle is the field example):
+**anchor an entity-timing probe to `player.Entity.Pos`, not world spawn.** The engine spawns
+a new player at a randomized offset from world spawn (up to the play style's spawn radius, 50
+blocks on the defaults), so a probe placed at world spawn lands a random distance from the
+player and can straddle the fork's near/mid throttle band, counting full ticks on one run and
+half on the next. Anchored to the player's own position the distance is fixed and the count is
+stable (this was the long-standing "half the ticks on some runs" mystery: a throttle keyed on
+the randomized spawn, never an Atlas artifact).
+
+On an engine whose tick machinery has drifted from the measured layout, `EntitySimulationTicks`
+degrades at boot behind a one-time warning and only reading the property throws (naming the
+drifted symbols); the rest of the time model, `Ticks` and `Until` included, is unaffected. The
+full measured contract (decompiles across 1.20.12, 1.21.7 and 1.22.3 plus the Stratum fork, and
+instrumented live runs) is written up in
+[docs/specs/2026-07-14-tick-contract.md](https://github.com/Pixnop/Atlas/blob/main/docs/specs/2026-07-14-tick-contract.md).
 
 ## World lifecycle and isolation
 
