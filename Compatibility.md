@@ -83,6 +83,23 @@ what closes the old "no CI lane yet" caveat, and it removes the per-install rebu
 single-`VINTAGE_STORY` differential CI used to pay (StratumParity's vanilla-plus-fork CI had
 doubled its time on it).
 
+**The one-shot pattern: `atlas stage` before a `--no-build` run.** Auto-staging's
+fail-then-rerun still needs a rerun: on the first run in a process after repointing
+`VINTAGE_STORY`, the module initializer re-stages the copy on disk correctly, but if engine
+types were already JITted before any Atlas code ran, THAT run still fails; only the rerun
+goes green. A script that runs each install exactly once (a one-shot cross-install script,
+StratumParity's `run-parity.sh` case) cannot absorb that cycle. Since 0.11.0, `atlas stage
+<dir-or-dll>` (see [[CLI]]) runs the identical staging decision explicitly, as its own
+process, ahead of time:
+
+```sh
+atlas stage out/ && VINTAGE_STORY=... dotnet test out/ --no-build
+```
+
+By the time `dotnet test` starts, the copy is already staged, so its module initializer
+finds a no-op and nothing ever fails: this removes the fail-then-rerun on the first switch to
+a new install, with no rebuild either.
+
 One boundary still holds: auto-staging swaps the engine assembly, it does not invent engine
 surface. A scenario body that calls an API member only the newer engine has still fails on
 the older one with a `MissingMethodException`, and enum values or field/property shapes that

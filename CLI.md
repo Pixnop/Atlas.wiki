@@ -4,8 +4,9 @@ The `atlas` dotnet tool (NuGet package
 [Pixnop.Atlas.Cli](https://www.nuget.org/packages/Pixnop.Atlas.Cli)) runs the Atlas
 scenarios of a compiled test assembly without VSTest, through the same in-process xunit
 runner `dotnet test` would use. It builds nothing: point it at the compiled test assembly.
-Three commands: `run` executes scenarios, `fixture` authors a prebuilt world save from a
-builder scenario, and `diff` compares two TRX reports for differential testing.
+Four commands: `run` executes scenarios, `fixture` authors a prebuilt world save from a
+builder scenario, `diff` compares two TRX reports for differential testing, and `stage`
+explicitly pre-stages the engine assembly ahead of a `--no-build` run.
 
 ```sh
 dotnet tool install -g Pixnop.Atlas.Cli
@@ -17,14 +18,16 @@ atlas run bin/Debug/net10.0/MyMod.Scenarios.dll --parallel   # multi-process, on
 atlas fixture bin/Debug/net10.0/MyMod.Scenarios.dll \
       --scenario BuildsCastleWorld --out fixtures/castle.vcdbs   # author a world fixture
 atlas diff baseline.trx candidate.trx                       # compare two runs, no server boot
+atlas diff baseline.trx candidate.trx --json-tests           # + per-test outcome/duration/stdout
+atlas stage bin/Debug/net10.0                                # pre-stage the engine assembly explicitly
 atlas --version                                              # print the tool version
 ```
 
-`run` and `fixture` need `VINTAGE_STORY` set to the Vintage Story install directory, same
-as `dotnet test` (see [[Getting Started]]). The variable is validated up front, so a
-missing install fails fast at the CLI boundary instead of deep inside the first scenario's
-fixture. `diff` needs neither `VINTAGE_STORY` nor a scenario assembly: it reads only the two
-TRX files.
+`run`, `fixture` and `stage` need `VINTAGE_STORY` set to the Vintage Story install
+directory, same as `dotnet test` (see [[Getting Started]]). The variable is validated up
+front, so a missing install fails fast at the CLI boundary instead of deep inside the first
+scenario's fixture. `diff` needs neither `VINTAGE_STORY` nor a scenario assembly: it reads
+only the two TRX files.
 
 ## atlas run
 
@@ -188,6 +191,18 @@ prints nothing. `--json` replaces the console report with a stable machine shape
 like the worker protocol (`v: 1` first, additive evolution only, every category key always
 present so consumers never branch on absence).
 
+**--json-tests: per-test outcome, duration and stdout.** An opt-in flag (implies `--json`)
+that adds a `tests` array to the JSON document, one entry per merged test identity:
+`{test, baseline: {outcome, durationMs} | null, candidate: {outcome, durationMs} | null,
+stdout?}`. It exists so a differential pipeline can build its own markdown job summary or
+history dashboard straight from the diff's JSON, without a hand-rolled TRX parser sitting
+next to it just to read outcome, duration and per-test stdout. Duplicate names within a
+report merge worst-outcome-first exactly like the category diff, and the kept attempt's
+stdout survives that merge outright (no falling back to the losing attempt's stdout, unlike
+the failure message). `v` stays `1`: this is purely additive, and `tests` is omitted
+entirely (not emitted as an empty array) unless `--json-tests` is given, so the default
+`--json` payload is unchanged.
+
 **Exit codes gate differential CI directly:**
 
 | Code | Meaning |
@@ -201,6 +216,50 @@ run, then one diff whose exit code fails the build the moment the candidate regr
 to the baseline. The full contract (matching rules, the exact JSON shape, the duration-shift
 thresholds) lives in the repo:
 [docs/specs/2026-07-14-diff-command.md](https://github.com/Pixnop/Atlas/blob/main/docs/specs/2026-07-14-diff-command.md).
+
+## atlas stage
+
+`atlas stage <path/to/test-output-or-assembly.dll>` is an explicit pre-stage entry point for
+the engine-assembly auto-staging preflight (see [[Compatibility]]): it runs the identical
+decision the module initializers run automatically at boot, but as its own process, before
+`dotnet test` ever starts.
+
+```sh
+atlas stage bin/Debug/net10.0/MyMod.Scenarios.dll
+atlas stage bin/Debug/net10.0
+```
+
+**What it stages.** Point it at a test-output directory or at any dll in it. `VINTAGE_STORY`
+must be set to the target install, same as `run` and `fixture`. It rewrites that directory's
+`VintagestoryAPI.dll` and `.pdb` as a unit from the target install (through same-directory
+temp files and atomic renames, exactly like the module initializers do), and handles the
+game-provided `Newtonsoft.Json.dll` direction-aware: a same-or-newer build is left alone, an
+older build the newer engine cannot run is refused. It prints one line per file (pair):
+staged, already identical, or nothing to stage.
+
+**Why it exists.** Auto-staging normally does the right thing on a repointed
+`VINTAGE_STORY`: the module initializers re-stage the test-output copy on disk before
+anything can bind it. But when engine types were already JITted before any Atlas code ran in
+that process, THAT run still fails fast; a rerun in a fresh process goes green, because the
+copy is now already staged. A script that runs each install exactly once cannot absorb that
+fail-then-rerun cycle, and used to fall back to a per-install rebuild instead. `atlas stage`
+closes that gap: run it as its own process ahead of time, and by the time `dotnet test`
+starts, the copy is already staged, so its own module initializer finds a no-op and nothing
+ever fails. The one-shot cross-install pattern is:
+
+```sh
+atlas stage out/ && VINTAGE_STORY=... dotnet test out/ --no-build
+```
+
+which boots green on the first try, no rebuild and no fail-then-rerun, on every install the
+script points at in turn.
+
+**Exit codes:**
+
+| Code | Meaning |
+|---|---|
+| 0 | Staged, or already identical (nothing to do) |
+| 2 | Usage or setup error: an unwritable output, an install without its pdb, a diverged copy already bound elsewhere, the Newtonsoft direction refusal |
 
 ## --version
 
@@ -223,5 +282,7 @@ no `VINTAGE_STORY`.
 | `--out <path>` | fixture | Required: where to write the `.vcdbs` fixture; parent directories created as needed. |
 | `--force` | fixture | Overwrite an existing `--out` file. |
 | `--json` | diff | Emit the comparison as a versioned JSON document instead of the console report. |
+| `--json-tests` | diff | Implies `--json`; adds a per-test `tests` array (outcome, durationMs, stdout) to the JSON document. |
+| `<path>` | stage | Required: a test-output directory or a dll in it, to pre-stage against `VINTAGE_STORY`. |
 | `--version` | all | Print the atlas version and exit (no assembly, no `VINTAGE_STORY`). |
 | `-h`, `--help` | all | Show usage. |

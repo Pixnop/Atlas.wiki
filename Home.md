@@ -6,28 +6,25 @@ lets you write deterministic scenarios in plain C# with xUnit.
 
 Atlas is generic: any Vintage Story mod is testable, with no dependency on any particular mod.
 
-**Current version: v0.10.0**, published on
-[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). This release makes differential
-testing first class: `atlas diff baseline.trx candidate.trx` compares two TRX runs and
-buckets new failures, fixed, vanished, new and still-failing tests plus notable duration
-shifts, with exit codes that gate CI directly (0 clean, 1 a regression, 2 unreadable input)
-and a versioned `--json` shape. `IWorldSession.EntitySimulationTicks` exposes the embedded
-server's real entity-simulation tick count, so entity-tick-frequency probes assert exact
-counts instead of ratios (the release also pins, for the first time, what `await
-World.Ticks(n)` does and does not guarantee: Vintage Story has no fixed simulation step).
-And a prebuilt test assembly now runs against whichever install `VINTAGE_STORY` points at
-without a rebuild: Atlas auto-stages the engine assembly at launch, so a suite built once on
-the newest engine you target runs everywhere older (the full E2E suite built on 1.22.3 runs
-105/105 on 1.21.7 and 1.20.12), proven by a new per-push CI lane. Two compatibility fixes
-round it out: `EngineCompat` now resolves `EnumClientState.Playing` and
-`Entity.Pos`/`ServerPos` from the loaded engine by name, so a prebuilt Atlas reads the join
-lifecycle and spawned-entity positions correctly on the other engine line. Earlier releases
-lowered the supported floor to 1.21 (1.20.x best-effort) through the `EngineCompat` shim,
-added `[AtlasTheory]` (contributed by Seggr), brought test players to the Playing client
-state, made world rollback universal (joined players, mini-dimensions, the
-`atlas:rollback:*` mod-cooperation hooks), completed the isolation trilogy
-(`FreshWorld`/`RollbackWorld`/`RestartWorld`), and added `atlas fixture` world-fixture
-authoring, `IWorldSession.PlaceSchematic`, multi-process parallel execution
+**Current version: v0.11.0**, published on
+[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). This small release completes the
+differential-CI toolkit, both pieces from StratumParity field feedback: `atlas diff
+--json-tests` adds a per-test `tests` array (outcome, duration, stdout) to the diff's JSON
+document, so a differential pipeline's markdown summary or history dashboard can read it
+straight from `atlas diff --json` instead of a hand-rolled TRX parser. And `atlas stage
+<dir-or-dll>` explicitly pre-stages the engine assembly ahead of a `--no-build` run, so a
+one-shot cross-install script (`atlas stage out/ && VINTAGE_STORY=... dotnet test --no-build`)
+boots green on the first try instead of needing the fail-then-rerun cycle that plain
+auto-staging still pays on the first switch to a new install. Earlier releases made
+differential testing first class (`atlas diff`, exit codes gating CI directly), exposed the
+embedded server's real entity-simulation tick count (`IWorldSession.EntitySimulationTicks`),
+added engine-assembly auto-staging so a prebuilt test assembly runs against whichever install
+`VINTAGE_STORY` points at without a rebuild, lowered the supported floor to 1.21 (1.20.x
+best-effort) through the `EngineCompat` shim, added `[AtlasTheory]` (contributed by Seggr),
+brought test players to the Playing client state, made world rollback universal (joined
+players, mini-dimensions, the `atlas:rollback:*` mod-cooperation hooks), completed the
+isolation trilogy (`FreshWorld`/`RollbackWorld`/`RestartWorld`), and added `atlas fixture`
+world-fixture authoring, `IWorldSession.PlaceSchematic`, multi-process parallel execution
 (`atlas run --parallel`), the machine-readable worker mode (`--worker`, JSONL events), the
 `atlas` CLI itself and pre-boot data file seeding (`[AtlasDataFiles]`). See the
 [changelog](https://github.com/Pixnop/Atlas/blob/main/CHANGELOG.md) for the full history.
