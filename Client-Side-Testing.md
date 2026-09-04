@@ -1,0 +1,221 @@
+# Client-Side Testing
+
+Since 0.12.0, the client side of a mod is assertable with no client process. A test player
+joined with `IWorldSession.JoinPlayer` rides the same in-memory dummy connection the game's own
+singleplayer client uses, and that connection receives every packet a real client would; nothing
+renders them, so the bytes wait in the connection's receive buffer. `ITestPlayer.Client` drains
+that buffer through the engine's own reader (`DummyTcpNetClient.ReadMessage()`) and decodes each
+packet with the engine's own serializer, so a scenario reads block highlights, particles,
+mod-channel packets and chat lines exactly as a client would have received them. No window, no
+GPU, no new dependency.
+
+The first consumer is Caminus, a thermal mod whose server side drives an overlay through
+`HighlightBlocks(player, slot, ...)`, `SpawnParticles(...)` and a protobuf packet on its mod
+channel: it asserts the whole overlay (54 highlighted blocks, packets, particles, command
+replies) with zero client. The engineering record, tap point and engine symbol table are in
+[docs/specs/2026-07-17-client-observations.md](https://github.com/Pixnop/Atlas/blob/main/docs/specs/2026-07-17-client-observations.md).
+
+```csharp
+[AtlasScenario]
+public async Task Overlay_Should_HighlightHotBlocks_When_PlayerStandsNearOne()
+{
+    ITestPlayer player = await World.JoinPlayer("Tester");
+    World.SetBlock("mymod:hotblock", player.Position.Offset(2, 0, 0));
+    await World.Ticks(10);
+
+    IReadOnlyList<HighlightedBlock> blocks = player.Client.Highlights(MyMod.OverlaySlot);
+    Assert.NotEmpty(blocks);
+    Assert.All(blocks, b => Assert.True(b.Rgba.R > 200));
+
+    OverlayMessage message = Assert.Single(player.Client.Packets<OverlayMessage>(MyMod.ChannelName));
+    Assert.True(message.Temperature > 0);
+}
+```
+
+## The surface
+
+`ITestPlayer.Client` is an `IClientObservations`. Every member runs on the game thread, like the
+rest of `ITestPlayer`, and every read first drains and decodes whatever arrived since the
+previous read, then answers.
+
+| Member | Returns | Notes |
+|---|---|---|
+| `Highlights(int slot)` | `IReadOnlyList<HighlightedBlock>` | The slot's **current state**: the positions and colors of the last `HighlightBlocks` packet the server sent for that slot, in the order it sent them. The client replaces a slot's highlight on every packet and drops it when the packet carries no positions, so "latest packet wins, empty clears" is exactly what a client shows. Empty when nothing was ever sent for the slot. |
+| `Particles()` | `IReadOnlyList<SpawnedParticles>` | A **history**: every particle spawn the server sent to the player since the last clear, oldest first. |
+| `Packets<T>(string channel)` | `IReadOnlyList<T>` | Every message of type `T` the server sent on the mod network channel `channel`, oldest first, deserialized with the same protobuf serializer the engine uses for channel messages. Channel and message ids are resolved through the server's own channel registry. Throws `ArgumentException` naming what the mod's server side must register when the channel or the type is unknown. |
+| `ChatLines()` | `IReadOnlyList<string>` | Every chat line the server sent to the player (`SendMessage`, group broadcasts, join announcements, command replies), oldest first, as the raw message text. |
+| `Clear()` | `void` | Forgets everything captured so far, undecoded packets included; the next reads only reflect what the server sends from now on. |
+
+Only the TCP stream is captured: messages sent over a UDP mod channel (`RegisterUdpChannel`)
+and the engine's own UDP traffic (entity positions) are not observed.
+
+### The records
+
+`HighlightedBlock(BlockPos Pos, int Color)`: one highlighted position, dimension included.
+`Color` is the packed int exactly as the sender passed it, assigned per position the way the
+client's highlight renderer does: one color per position when at least as many colors as
+positions were sent (and more than one), otherwise the first color for every position; `0`
+when no colors were sent at all (a real client then draws its own default). Mode, shape and
+scale are not lifted.
+
+`SpawnedParticles(string ProviderClassName, IParticlePropertiesProvider Provider, Vec3d
+Position, Vec3f Velocity, float Quantity, int Color)`: one spawn. `Provider` is the particle
+provider rebuilt from the packet exactly as a client rebuilds it, the escape hatch for every
+property not lifted (life length, gravity, size, model, the `Add*` extents). For the `simple`
+provider (what every `World.SpawnParticles(quantity, color, minPos, maxPos, ...)` overload
+builds) the lifted values are the deterministic anchors the sender passed: `Position` is
+`minPos`, `Velocity` is the minimum velocity, `Quantity` is `quantity`, `Color` is the packed
+color; the provider's own `Pos`, `Quantity` and `GetVelocity` randomize within the extents on
+every call, which is why the anchors are lifted instead. Other providers get their own `Pos`,
+`GetVelocity` and `Quantity` read once at decode, and `Color = 0`, because block, item and
+advanced providers resolve their color from client-side textures no server-side decode can know.
+
+### `Color` versus `Rgba`
+
+Both records expose the raw packed `Color` and a decoded `Rgba` (`R`, `G`, `B`, `A`, 0 to 255
+each), and the decode is the reason `Rgba` exists: the engine's two effect renderers do not
+read the packed int the same way, and the difference is in the renderers, not the packets.
+Block highlights are written verbatim into the mesh's RGBA vertex bytes, so red is the LOWEST
+byte (the `ColorUtil.ColorFromRgba(r, g, b, a)` layout, `Rgba.FromRgba`). Particles reach the
+shader as (blue, green, red, alpha) from the low bytes, so red is bits 16 to 23 (the
+`ColorUtil.ToRgba(a, r, g, b)` layout, `Rgba.FromArgb`). Both were verified by decompile on
+1.21.7, 1.22.0 and 1.22.7, and `HighlightedBlock.Rgba` and `SpawnedParticles.Rgba` each apply
+the layout their packet kind renders with.
+
+So `Assert.Equal(255, player.Client.Highlights(slot)[0].Rgba.R)` is right without knowing the
+quirk, and a scenario that computed its expected color with `ColorUtil` can compare the raw
+`Color` ints instead. A mod that packs a highlight color with `ToRgba` or a particle color with
+`ColorFromRgba` renders the wrong channels in the game, and `Rgba` reads back exactly the
+channels the client would draw, so the mismatch shows up in the test.
+
+### Clearing rules
+
+- `Clear()` is explicit and forgets everything captured so far.
+- A `RollbackWorld` restore clears the observations: the world state rewound, so anything
+  captured before the rewind would mislead. Atlas hooks the same `atlas:rollback:restored`
+  event-bus moment a cooperating mod uses to resync its own in-memory state (after the SaveGame
+  restore, before any chunk column reloads); whatever the engine re-sends after the restore is
+  captured normally. Players joined before the snapshot survive the restore with their
+  `ITestPlayer` and its `Client` intact.
+- A `FreshWorld` recycle boots a new host, so `JoinPlayer` returns new players with empty
+  observations; nothing carries over by construction.
+- A kicked player's observations stay readable (what it received before the kick).
+
+## `Say`: speaking as the player
+
+`ITestPlayer.Say(message)` sends a chat line the way a real client's chat box does: the exact
+`Packet_Client` a client builds, over the player's own dummy connection. A leading `/` runs a
+command through the server's normal chat path (privileges, rate limiting, the works); a plain
+line goes through the same broadcast-and-echo path a typed message does. Either way the
+server's real dispatch runs with the joined `IServerPlayer` behind it, so a handler's reply
+comes back through that player's connection and lands in `Client.ChatLines()` like any other
+capture.
+
+```csharp
+await player.Say("/mymod overlay on");
+Assert.Contains(player.Client.ChatLines(), line => line.Contains("Overlay enabled"));
+
+await player.Say("hello from the test player");
+Assert.Contains(player.Client.ChatLines(), line => line.Contains("hello from the test player"));
+```
+
+This is what `IWorldSession.ExecuteCommand` cannot give a scenario. `ExecuteCommand` runs the
+command with a synthetic console caller and captures its return value, which is exactly right
+for asserting a `CommandResult`; but that caller carries no player, so any reply the handler
+routes through the calling player (`args.Caller.Player.SendMessage`, or the engine's own
+status-message echo, which targets the same) has nowhere to land. `Say` runs the command as the
+joined player actually is, privileges included: the default join role (`suplayer`) carries
+`chat` but no server-admin privileges, so a command gated behind one of those needs
+`player.Player.SetRole(...)` first, the same escape hatch any engine-level setup uses.
+
+**The wait guarantee.** `Say` does not return as soon as the bytes are queued. It waits for the
+two hops the send itself does not cover: the engine parses inbound packets on a background
+thread, a cross-thread hop whose latency is wall-clock, not tick, bounded (a fixed tick wait
+here measured flaky under a loaded run), so `Say` polls that thread's inbound queue down to
+zero; then the game thread dispatches the parsed packet on its next pass, a genuinely
+tick-bounded hop, so `Say` waits a fixed 2 ticks for it. The reply produced by that dispatch
+is already in the connection's receive buffer when `await player.Say(...)` completes, so a
+read on `Client` right after it sees the reply with no further wait and no `World.Until`
+loop on the caller's side.
+
+## What a mod must expose
+
+Nothing in the mod needs to know about Atlas, but a few things have to be public and stable
+for a scenario to name them:
+
+- **Message types, registered symmetrically.** The channel message classes as public types
+  with `[ProtoContract]`/`[ProtoMember]`, registered on the server side in `StartServerSide`
+  with `RegisterChannel(name)` then `RegisterMessageType<T>()`, in the same order on both sides
+  (the engine hands out message ids in registration order, so the server knows every name and
+  type a client would). The scenario project references the mod project for the type;
+  matching is by full type name, so the copy of the mod dll the game's ModLoader loads is fine.
+- **A slot constant.** One `public const int` per highlight slot (`OverlaySlot = 7`), never a
+  literal at the call site, so `Highlights(MyMod.OverlaySlot)` and the mod refer to the same
+  number.
+- **Stable channel names.** The channel name as a public constant (`ChannelName = "mymod"`),
+  so `Packets<T>(MyMod.ChannelName)` cannot drift from what the server registers.
+- **Colors packed the way the effect renders.** `ColorFromRgba` for highlights, `ToRgba(a, r,
+  g, b)` for particles; `Rgba` then reads back the intended channels.
+- **Particles through `SimpleParticleProperties`** (the `World.SpawnParticles` overloads)
+  expose position, velocity, quantity and color deterministically; a custom provider is still
+  captured and rebuilt, with its own values.
+- **TCP channels only.** A UDP channel (`RegisterUdpChannel`) is not captured.
+
+## Usage notes
+
+**`Particles()` is a history, `Highlights(slot)` is current state.** Every spawn the player
+received since the last clear is in `Particles()`, oldest first; count them, or `Clear()`
+between phases of a scenario. `Highlights(slot)` only ever holds the last packet for the slot,
+because that is all a client holds: a mod that re-sends the slot every tick shows one list, not
+an accumulation, and a mod that sends an empty highlight to clear the slot shows an empty list.
+
+**Each read drains, so timing after a read measures nothing.** Packets are captured
+synchronously with the send: a server call followed by a read on the same tick already sees
+the packet, as long as the engine actually sent it. Putting `World.Ticks(n)` or a `World.Until`
+between the send and the read buys nothing on the observation side; the only reason to wait
+is for the server itself to send the packet in the first place (a mod that reacts on its next
+tick listener, a periodic broadcast, the particle gate below). And once a read has drained
+the connection, a second read a few ticks later sees the same lists plus whatever arrived in
+between, never a "settled" version of the first.
+
+**Particles only flow once the player's chunk streams.** The engine only sends a spawn to
+playing clients that were already sent the chunk at the spawn position, and chunk streaming to
+a freshly joined player settles over the ticks after `JoinPlayer` returns. A scenario that
+spawns right after the join can therefore see nothing, not because the capture missed it but
+because the server never sent it. Trigger the spawn once per tick inside `World.Until` until
+one lands (the engine E2E suite uses this exact pattern):
+
+```csharp
+await World.Until(() =>
+{
+    World.Api.World.SpawnParticles(5f, color, minPos, maxPos, minVelocity, maxVelocity, 1.5f, 0.25f);
+    return player.Client.Particles().Count > 0;
+});
+
+SpawnedParticles spawn = player.Client.Particles()[0];
+Assert.Equal(minPos, spawn.Position);
+Assert.Equal(5f, spawn.Quantity);
+Assert.Equal(new Rgba(255, 10, 20, 200), spawn.Rgba);
+```
+
+For a mod that spawns on its own schedule, `await World.Until(() => player.Client.Particles().Count > 0)`
+is enough: the wait is for the chunk to stream and the mod's next spawn, not for the capture.
+
+## Where this is going
+
+`ITestPlayer.Client` is the second of the three tiers in issue #100. The first tier, a real
+client with no window joined to the embedded server (hotkeys triggered by code, open dialogs
+and their text, a screenshot for review), was explored in a feasibility spike and is not
+shipped. The spike found that an in-process stub of the client platform is not viable (the
+renderer calls OpenGL directly from about 130 sites the platform abstraction never covers),
+and that the real client CAN join the server as a subprocess under a virtual display with
+software rendering: measured live, in-world in fourteen seconds, with a real framebuffer to
+screenshot. Shipping that path waits on an upstream question about the client's login gate
+(a fresh test data path has no session key, and the client only honors `--connect` once a
+login has been cached), which is a question for Anego Studios, not a technical one. Explored,
+not shipped, upstream-gated; no schedule. The full record is
+[docs/specs/2026-07-17-client-side-testing.md](https://github.com/Pixnop/Atlas/blob/main/docs/specs/2026-07-17-client-side-testing.md).
+
+Meanwhile the client-only parts of a mod (dialog text, hotkey handlers) are best kept behind a
+testable seam: a pure function of the received packet is unit-testable without any client, and
+the packet itself is what `Packets<T>` already hands a scenario.

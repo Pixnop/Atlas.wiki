@@ -3,6 +3,7 @@
 - [[Home]]
 - [[Getting Started]]
 - [[Writing Scenarios]]
+- [[Client-Side Testing]]
 - [[Mod Staging]]
 - [[CLI]]
 - [[Architecture]]

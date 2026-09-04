@@ -8,6 +8,8 @@ embedded server:
 
 | Version | Status | Notes |
 |---------|--------|-------|
+| 1.22.7 | Compatible | All E2E scenarios green, tested on every push (latest stable) |
+| 1.22.4-1.22.6 | Compatible | Build verified (the 1.22.4 nullable-inventory annotation is handled since 0.12.0); swept weekly, not tested per push |
 | 1.22.3 | Compatible | All E2E scenarios green, tested on every push |
 | 1.22.2 | Compatible | All E2E scenarios green, tested on every push |
 | 1.22.1 | Compatible | All E2E scenarios green, tested on every push |
@@ -132,7 +134,8 @@ gh workflow run compat.yml --repo Pixnop/Atlas
 
 `workflow_dispatch` accepts an optional `versions` input (space- or comma-separated) to sweep
 a custom set of versions instead of the default matrix
-(`1.18.15, 1.19.8, 1.20.12, 1.21.7, 1.22.0, 1.22.1, 1.22.2, 1.22.3`):
+(`1.18.15, 1.19.8, 1.20.12, 1.21.7, 1.22.0, 1.22.1, 1.22.2, 1.22.3, 1.22.4, 1.22.5, 1.22.6,
+1.22.7`):
 
 ```sh
 gh workflow run compat.yml --repo Pixnop/Atlas -f versions="1.22.0,1.22.3"

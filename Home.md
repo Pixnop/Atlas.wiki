@@ -6,16 +6,22 @@ lets you write deterministic scenarios in plain C# with xUnit.
 
 Atlas is generic: any Vintage Story mod is testable, with no dependency on any particular mod.
 
-**Current version: v0.11.0**, published on
-[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). This small release completes the
-differential-CI toolkit, both pieces from StratumParity field feedback: `atlas diff
---json-tests` adds a per-test `tests` array (outcome, duration, stdout) to the diff's JSON
-document, so a differential pipeline's markdown summary or history dashboard can read it
-straight from `atlas diff --json` instead of a hand-rolled TRX parser. And `atlas stage
-<dir-or-dll>` explicitly pre-stages the engine assembly ahead of a `--no-build` run, so a
-one-shot cross-install script (`atlas stage out/ && VINTAGE_STORY=... dotnet test --no-build`)
-boots green on the first try instead of needing the fail-then-rerun cycle that plain
-auto-staging still pays on the first switch to a new install. Earlier releases made
+**Current version: v0.12.0**, published on
+[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). This release makes the client side
+of a mod assertable with no client process: `ITestPlayer.Client` captures what the server
+sends a test player, decoded as a real client would decode it, so a scenario reads
+`Highlights(slot)` (block highlight positions and colors, the slot's current state),
+`Particles()` (every spawn: position, velocity, quantity, color), `Packets<T>("channel")` (mod
+network channel messages, decoded through the server's own registry) and `ChatLines()`, with
+color records carrying the raw packed `Color` plus a decoded `Rgba` in the byte order each
+effect renders with. `ITestPlayer.Say(message)` speaks through the real client chat packet
+path, so command replies land in `ChatLines()`, readable right after the call returns.
+Field-validated by Caminus, the first consumer, which asserts its thermal overlay with zero client
+(see [[Client-Side Testing]]). Atlas also builds against Vintage Story 1.22.4 through 1.22.7
+again: 1.22.7 joins the per-push CI matrix, 1.22.4 to 1.22.6 the weekly sweep. Earlier
+releases completed the differential-CI toolkit (`atlas diff --json-tests` for per-test
+outcome, duration and stdout in the diff's JSON, `atlas stage` to pre-stage the engine
+assembly ahead of a one-shot `--no-build` run), made
 differential testing first class (`atlas diff`, exit codes gating CI directly), exposed the
 embedded server's real entity-simulation tick count (`IWorldSession.EntitySimulationTicks`),
 added engine-assembly auto-staging so a prebuilt test assembly runs against whichever install
@@ -58,8 +64,9 @@ Run it with `dotnet test`. No client, no window, no manual server setup.
 |---|---|
 | [[Getting Started]] | Requirements, quickstart, first scenario, run |
 | [[Writing Scenarios]] | Attribute reference, parameterized scenarios (`[AtlasTheory]`), time model, the world-isolation trilogy (fresh, rollback, restart), world fixtures and schematics, data file seeding, dimensions, test players, command results, the `Api` escape hatch |
+| [[Client-Side Testing]] | Asserting what the server sends a test player (highlights, particles, mod-channel packets, chat) with no client process, `Say` and its wait guarantee, what a mod must expose, where the headless-client work stands |
 | [[Mod Staging]] | Folder/zip/dll staging, `AtlasMods`, the MSBuild `AtlasMod` sugar |
-| [[CLI]] | The `atlas run` reference, filtering and listing, worker mode and the JSONL protocol, multi-process `--parallel` execution, authoring world fixtures with `atlas fixture`, differential TRX comparison with `atlas diff` |
+| [[CLI]] | The `atlas run` reference, filtering and listing, worker mode and the JSONL protocol, multi-process `--parallel` execution, authoring world fixtures with `atlas fixture`, differential TRX comparison with `atlas diff`, pre-staging a test output with `atlas stage` |
 | [[Architecture]] | The three layers, the game-thread pump, the bridge rendezvous |
 | [[CI Recipes]] | GitHub Actions recipe, version matrix, TRX output, parallel execution |
 | [[Compatibility]] | Supported Vintage Story versions, multi-install auto-staging (build newest, run older), the weekly sweep |

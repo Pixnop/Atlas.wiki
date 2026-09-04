@@ -700,6 +700,8 @@ public async Task Player_can_receive_and_carry_an_item()
 | `Stats` | Query | `IEntityStats` view (see below). |
 | `GiveItem(itemOrBlockCode, quantity = 1)` | Action | Resolves an item or block code and places the stack directly into the active hotbar slot. |
 | `TeleportTo(pos)` | Action | Dimension-aware: calls `EntityPlayer.ChangeDimension` first if `pos.dimension` differs from the player's current dimension, since the engine's own `TeleportTo`/`TeleportToDouble` never read a `BlockPos`'s dimension (the same gotcha `SpawnEntity` works around). |
+| `Say(message)` | Action | `await`; sends a chat line the way a real client's chat box does, so a `/command` runs through the server's normal chat path with this player behind it and its reply lands in `Client.ChatLines()`. See [[Client-Side Testing]]. |
+| `Client` | Query | `IClientObservations`: what the server sent this player (block highlights, particles, mod-channel packets, chat lines), decoded as a client would, with no client process. See [[Client-Side Testing]]. |
 
 `IWorldSession.StatsOf(entity)` returns the same `IEntityStats` view for **any** entity, not just
 players - e.g. a creature spawned via `SpawnEntity`:
@@ -748,7 +750,9 @@ engine-side symptom:
   surfaces as a join timeout; the diagnosis names this rule as the most likely cause.
 
 Real network clients (as opposed to in-memory headless players) remain a separate, larger scope,
-out of Atlas's current roadmap.
+explored in a feasibility spike but not shipped (see the last section of
+[[Client-Side Testing]]). What the server sends a headless test player is already assertable
+without one, through `ITestPlayer.Client`.
 
 ## Asserts
 
