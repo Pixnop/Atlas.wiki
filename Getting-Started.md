@@ -72,20 +72,26 @@ The manual `<Import>` path applies only to consumers building Atlas from source 
 
 ## 2. Declare assembly-level settings
 
+One declaration is required, one is optional:
+
 ```csharp
 using Atlas.XUnit;
 using Xunit;
 
+// Required in every Atlas test assembly.
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
-// Resolved relative to the test assembly's own output directory.
+// Optional until you have a mod to stage; a path that does not resolve fails the boot.
 [assembly: AtlasMods("relative/path/to/your/mod")]
 ```
 
-- `DisableTestParallelization` is required: Atlas hosts at most one live server per process,
-  so scenario classes cannot run concurrently.
-- `AtlasModsAttribute` paths (folder, `.zip`, or `.dll`) are resolved relative to the test
-  assembly's own output directory, not the source tree. See [[Mod Staging]] for the full path
+- `CollectionBehavior(DisableTestParallelization = true)` is required: Atlas hosts at most one
+  live server per process, so scenario classes cannot run concurrently. Without it, the second
+  class to ask for a host fails with an `AtlasSetupException` naming this declaration.
+- `AtlasMods` is optional: leave it out and scenarios run against vanilla, which is enough for
+  the example below. Its paths (folder, `.zip`, or `.dll`) are resolved relative to the test
+  assembly's own output directory, not the source tree, and any path that does not resolve
+  fails the boot with an `AtlasSetupException` naming it. See [[Mod Staging]] for the full path
   resolution rules and the MSBuild `ProjectReference` sugar that avoids hand-writing this path.
 
 ## 3. Write a scenario
@@ -124,3 +130,8 @@ thread, then tears it down.
 See [[Writing Scenarios]] for the full attribute reference and authoring rules, [[CLI]] to
 run the compiled assembly without VSTest (including multi-process parallel execution), and
 [[Troubleshooting]] if something does not work as expected.
+
+For a working version of everything above, the repository's
+[samples/](https://github.com/Pixnop/Atlas/tree/main/samples) directory holds a scenario
+project with the mods it stages, runnable with
+`VINTAGE_STORY=/path/to/install dotnet test samples/Sample.Scenarios`.
