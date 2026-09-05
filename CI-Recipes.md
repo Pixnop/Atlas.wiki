@@ -20,7 +20,7 @@ on:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
-  VS_VERSION: "1.22.2"
+  VS_VERSION: "1.22.7"
 
 jobs:
   build-and-pure-tests:
@@ -81,12 +81,13 @@ jobs:
   e2e:
     name: E2E scenarios (VS ${{ matrix.vs-version }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     needs: build-and-pure-tests
     strategy:
       fail-fast: false
       matrix:
-        vs-version: ["1.22.0", "1.22.1", "1.22.2"]
+        # Floor plus latest: the cheap matrix that still catches both ends of the range.
+        vs-version: ["1.21.7", "1.22.7"]
 
     steps:
       - uses: actions/checkout@v4
@@ -132,6 +133,16 @@ jobs:
         with:
           name: e2e-tests-trx-${{ matrix.vs-version }}
           path: TestResults/*.trx
+
+      # A red class keeps its scratch directory for its server-main.log. On a runner that
+      # evidence dies with the job unless it is uploaded.
+      - name: Upload kept scratch server logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-scratch-logs-${{ matrix.vs-version }}
+          path: /tmp/atlas/*/Logs/server-main.log
+          if-no-files-found: ignore
 ```
 
 ## Notes
@@ -140,9 +151,15 @@ jobs:
   runs on every push) and an "E2E" category (`--filter "Category=E2E"`, needs `VINTAGE_STORY`
   and a real embedded server boot). This mirrors Atlas's own split between
   `Atlas.Pure.Tests` and `Atlas.Engine.Tests`.
-- **Version matrix pattern**: run the E2E job across a small matrix of recent patch versions
-  (`fail-fast: false` so one leg failing does not hide the others), separate from a full
-  compatibility sweep across major/minor versions (see [[Compatibility]]).
+- **Version matrix pattern**: floor plus latest is the cheap matrix that still catches both
+  ends of the supported range, with `fail-fast: false` so one leg failing does not hide the
+  others. Atlas's own `ci.yml` runs a wider spread because it is the harness; a mod's suite
+  rarely needs more than its own floor and the current stable, plus a full compatibility sweep
+  across major/minor versions on a schedule (see [[Compatibility]]).
+- **Scratch logs as artifacts**: a failing scenario class keeps its scratch directory, whose
+  `server-main.log` is where the engine wrote the stop reason and the failing stack. Uploading
+  it on failure is what makes a red CI run diagnosable without a local repro. See
+  [[Troubleshooting]] for the retention rules and `ATLAS_KEEP_SCRATCH`.
 - **TRX output**: `--logger "trx;LogFileName=..."` plus `--results-directory` gives every job a
   standard `dotnet test` TRX file, uploaded as a build artifact for later inspection; nothing
   custom is needed for reporting.
@@ -161,10 +178,28 @@ jobs:
   which is why the default worker count is half the cores. On a 2-core hosted runner that
   default is 1 worker, so `--parallel` buys nothing over `dotnet test` there; it pays off on
   larger self-hosted or paid runners with several scenario classes. See [[CLI]].
-- **The shutdown flake**: Vintage Story 1.22.2 occasionally throws a `NullReferenceException`
-  from `ServerSystemMonitor.Dispose()` during embedded server teardown. Atlas catches and
-  swallows this specific failure; it does not fail your test run and is not something CI needs
-  to work around. See [[Troubleshooting]] and issue #8.
+- **Multi-install lane**: to run one build against several installs without a rebuild per
+  install, build once, then pre-stage and run per install:
+
+  ```sh
+  dotnet build tests/YourMod.E2E.Tests -c Release
+  for dir in "$VS_FLOOR_DIR" "$VS_LATEST_DIR"; do
+    VINTAGE_STORY="$dir" atlas stage tests/YourMod.E2E.Tests/bin/Release/net10.0
+    VINTAGE_STORY="$dir" dotnet test tests/YourMod.E2E.Tests -c Release --no-build \
+      --filter "Category=E2E"
+  done
+  ```
+
+  `atlas stage` runs the engine-assembly staging decision in its own process, so the test run
+  finds nothing left to do and never pays the fail-then-rerun cycle. Scenario bodies must stay
+  inside the API surface every targeted version shares; see [[Compatibility]] and the
+  cross-version rules in [[Writing Scenarios]].
+- **The shutdown flake**: Vintage Story (confirmed on 1.22.2 and 1.22.3) occasionally throws a
+  `NullReferenceException` from `ServerSystemMonitor.Dispose()` during embedded server
+  teardown. Atlas catches and swallows this specific failure; it does not fail your test run
+  and is not something CI needs to work around. It is an engine bug, tracked upstream as
+  [VintageStory-Issues#9798](https://github.com/anegostudios/VintageStory-Issues/issues/9798).
+  See [[Troubleshooting]].
 - **Job timeouts**: set an explicit `timeout-minutes` on every job that boots a real server.
   A stuck embedded server boot (bad `VINTAGE_STORY`, corrupted download) should fail the job
   in minutes, not consume the whole Actions timeout budget.
