@@ -210,10 +210,15 @@ shipped. The spike found that an in-process stub of the client platform is not v
 renderer calls OpenGL directly from about 130 sites the platform abstraction never covers),
 and that the real client CAN join the server as a subprocess under a virtual display with
 software rendering: measured live, in-world in fourteen seconds, with a real framebuffer to
-screenshot. Shipping that path waits on an upstream question about the client's login gate
-(a fresh test data path has no session key, and the client only honors `--connect` once a
-login has been cached), which is a question for Anego Studios, not a technical one. Explored,
-not shipped, upstream-gated; no schedule. The full record is
+screenshot. What stops it from shipping is the client's login gate rather than the rendering:
+a fresh test data path has no session key, and the client only honors `--connect` once a login
+has been cached. The request for a supported way around that,
+[VintageStory-Issues#10012](https://github.com/anegostudios/VintageStory-Issues/issues/10012),
+was closed as not planned on 2026-09-04 by a community triager redirecting feature requests to
+the [suggestions forum](https://www.vintagestory.at/forums/forum/5-suggestions/), so that route
+is still open and nothing has been ruled out. Until a supported login path exists, tier 1 stays
+parked and `ITestPlayer.Client` (tier 2), documented above, is the shipped surface. The full
+record, spike measurements included, is
 [docs/specs/2026-07-17-client-side-testing.md](https://github.com/Pixnop/Atlas/blob/main/docs/specs/2026-07-17-client-side-testing.md).
 
 Meanwhile the client-only parts of a mod (dialog text, hotkey handlers) are best kept behind a
