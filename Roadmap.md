@@ -2,26 +2,32 @@
 
 Open issues on the [issue tracker](https://github.com/Pixnop/Atlas/issues), one line each.
 
-| Issue | Title | Summary |
+| Issue | Title | Where it stands |
 |---|---|---|
-| [#15](https://github.com/Pixnop/Atlas/issues/15) | future: pre-1.22 compatibility shim for the boot path | Isolate the exit-lifecycle API calls behind a version-adaptive shim to support Vintage Story 1.21.x and earlier; open question of whether demand justifies the cost. |
-| [#11](https://github.com/Pixnop/Atlas/issues/11) | test: missing E2E paths | Coverage gaps: an actual wall-clock watchdog timeout end-to-end, invoker fail-fast on an already-dead host, and `[AtlasScenario]` applied to a non-`AtlasScenarioBase` class. |
-| [#8](https://github.com/Pixnop/Atlas/issues/8) | bug: ServerSystemMonitor.Dispose NRE on repeated in-process boots (VS 1.22.2) | Investigate and report upstream the shutdown flake Atlas currently swallows. See [[Troubleshooting]]. |
-| [#3](https://github.com/Pixnop/Atlas/issues/3) | future: atlas run CLI facade | A standalone CLI reusing the runner-agnostic engine, without xUnit. |
-| [#2](https://github.com/Pixnop/Atlas/issues/2) | future: world snapshot/rollback for faster isolation | Faster per-scenario isolation than a full server/world reboot. |
-| [#1](https://github.com/Pixnop/Atlas/issues/1) | future: parallel scenario execution (multi-process orchestration) | Vintage Story's embedding statics forbid concurrent servers in one process; parallelism needs multi-process orchestration instead. |
+| [#100](https://github.com/Pixnop/Atlas/issues/100) | client-side testing: capture what the server sends to a test player, and a headless-client feasibility spike | Tier 2 shipped in 0.12.0: `ITestPlayer.Client` (highlights, particles, mod-channel packets, chat) and `ITestPlayer.Say`. Tier 1, a real client joined to the embedded server, is explored and parked: the spike ran one live, but there is no supported way to start the client without a cached session key. See [[Client-Side Testing]]. |
+| [#67](https://github.com/Pixnop/Atlas/issues/67) | docs+design: scenario order within a class is not source order | The docs half is done: [[Writing Scenarios]] carries the no-ordering callout, an order-safe `RestartWorld` example and order-safe `RollbackWorld` advice. The design half is open: whether Atlas should offer first-class ordering (an opt-in orderer, or a per-scenario order number) at all, given that ordering encourages coupled scenarios. |
 
 ## Delivered
 
-Everything the first real consumer (Manifold, a custom-dimensions mod) asked for while
-dogfooding Atlas has shipped:
+The [changelog](https://github.com/Pixnop/Atlas/blob/main/CHANGELOG.md) is the full record,
+release by release. In capability terms, everything below is shipped and documented:
 
-- **v0.2.0**: dimension-aware queries (`WorldArea`, `EntitiesIn(WorldArea)`), validated
-  end-to-end against real custom dimensions (issue #7); the `AtlasMod` MSBuild sugar.
-- **v0.3.0**: headless test players (`JoinPlayer`, issue #4) and entity stats (`StatsOf`);
-  folder-mod staging fix (issue #22).
-- **v0.4.0**: command results (`ExecuteCommand` returns `Task<CommandResult>`, issue #25) and
-  concurrent test players (several per world, issue #26).
+- **Scenario authoring**: `[AtlasScenario]`, parameterized `[AtlasTheory]`, the query and
+  action surface on `IWorldSession`, entity stats, command results, dimension-aware queries,
+  `PlaceSchematic`, the `Api` escape hatch.
+- **World isolation**: the trilogy `FreshWorld` / `RollbackWorld` / `RestartWorld`, with
+  rollback covering joined players and mini-dimensions and the `atlas:rollback:*` hooks for
+  mods that keep state of their own.
+- **World setup**: prebuilt world fixtures authored with `atlas fixture`, pre-boot data file
+  seeding (`[AtlasDataFiles]`), folder/zip/dll mod staging and the `AtlasMod` MSBuild sugar.
+- **Test players**: headless players in the Playing client state, several per world, kicks and
+  `IsConnected`, and what the server sends them (`ITestPlayer.Client`, `Say`).
+- **Running scenarios**: `dotnet test`, the `atlas` CLI (`run`, `--filter`, `--list`), the
+  machine-readable worker mode, multi-process `atlas run --parallel`, differential TRX
+  comparison with `atlas diff`, and `atlas stage` for one-shot `--no-build` runs.
+- **Compatibility**: 1.21.0 floor through the `EngineCompat` shim (1.20.x best effort), the
+  per-push version matrix, engine-assembly auto-staging so one build runs on several installs,
+  and the weekly sweep.
 
 Feature work is demand-driven from here: if Atlas cannot express a scenario your mod needs,
 [open an issue](https://github.com/Pixnop/Atlas/issues).
