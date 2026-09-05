@@ -6,8 +6,8 @@ lets you write deterministic scenarios in plain C# with xUnit.
 
 Atlas is generic: any Vintage Story mod is testable, with no dependency on any particular mod.
 
-**Current version: v0.12.0**, published on
-[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). This release makes the client side
+**Current version: v0.12.1**, published on
+[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). The 0.12 line makes the client side
 of a mod assertable with no client process: `ITestPlayer.Client` captures what the server
 sends a test player, decoded as a real client would decode it, so a scenario reads
 `Highlights(slot)` (block highlight positions and colors, the slot's current state),
