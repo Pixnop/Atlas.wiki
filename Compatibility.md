@@ -105,8 +105,10 @@ a new install, with no rebuild either.
 One boundary still holds: auto-staging swaps the engine assembly, it does not invent engine
 surface. A scenario body that calls an API member only the newer engine has still fails on
 the older one with a `MissingMethodException`, and enum values or field/property shapes that
-shifted across versions must go through `EngineCompat` (see [[Writing Scenarios]] for the
-cross-version authoring rules).
+shifted across versions need care in the scenario itself. `EngineCompat` is Atlas's own
+internal shim, not something a scenario can call; see
+[Cross-version scenarios](Writing-Scenarios#cross-version-scenarios) for the rules that apply
+to your code.
 
 ## How the weekly sweep works
 
