@@ -5,8 +5,8 @@ one stands.
 
 | Issue | Title | Where it stands |
 |---|---|---|
-| [#100](https://github.com/Pixnop/Atlas/issues/100) | client-side testing: capture what the server sends to a test player, and a headless-client feasibility spike | Tier 2 shipped in 0.12.0: `ITestPlayer.Client` (highlights, particles, mod-channel packets, chat) and `ITestPlayer.Say`. Tier 1, a real client joined to the embedded server, is explored and parked: the spike ran one live, but there is no supported way to start the client without a cached session key. See [[Client-Side Testing]]. |
-| [#67](https://github.com/Pixnop/Atlas/issues/67) | docs+design: scenario order within a class is not source order | The docs half is done: [[Writing Scenarios]] carries the no-ordering callout, an order-safe `RestartWorld` example and order-safe `RollbackWorld` advice. The design half is open: whether Atlas should offer first-class ordering (an opt-in orderer, or a per-scenario order number) at all, given that ordering encourages coupled scenarios. |
+| [#100](https://github.com/Pixnop/Atlas/issues/100) | Client-side testing: capture what the server sends to a test player, and a headless-client feasibility spike | Tier 2 shipped in 0.12.0: `ITestPlayer.Client` (highlights, particles, mod-channel packets, chat) and `ITestPlayer.Say`. Tier 1, a real client joined to the embedded server, is explored and parked: the spike ran one live, but there is no supported way to start the client without a cached session key. See [[Client-Side Testing]]. |
+| [#67](https://github.com/Pixnop/Atlas/issues/67) | docs+design: scenario order within a class is not source order (bit the wiki's RestartWorld example) | The docs half is done: [[Writing Scenarios]] carries the no-ordering callout, an order-safe `RestartWorld` example and order-safe `RollbackWorld` advice. The design half is open: whether Atlas should offer first-class ordering (an opt-in orderer, or a per-scenario order number) at all, given that ordering encourages coupled scenarios. |
 
 ## Delivered
 

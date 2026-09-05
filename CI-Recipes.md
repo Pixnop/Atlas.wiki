@@ -147,6 +147,9 @@ jobs:
 
 ## Notes
 
+- **Installing the CLI**: the snippets below that call `atlas` need the tool on the runner
+  first, so add a `run: dotnet tool install -g Pixnop.Atlas.Cli` step before the test step.
+  See [[CLI]].
 - **Pure vs E2E filters**: split your test suite into a fast "pure" category (no live server,
   runs on every push) and an "E2E" category (`--filter "Category=E2E"`, needs `VINTAGE_STORY`
   and a real embedded server boot). This mirrors Atlas's own split between
@@ -182,8 +185,8 @@ jobs:
   install, build once, then pre-stage and run per install:
 
   ```sh
-  dotnet build tests/YourMod.E2E.Tests -c Release
-  for dir in "$VS_FLOOR_DIR" "$VS_LATEST_DIR"; do
+  VINTAGE_STORY="$VS_LATEST_DIR" dotnet build tests/YourMod.E2E.Tests -c Release
+  for dir in "$VS_LATEST_DIR" "$VS_FLOOR_DIR"; do
     VINTAGE_STORY="$dir" atlas stage tests/YourMod.E2E.Tests/bin/Release/net10.0
     VINTAGE_STORY="$dir" dotnet test tests/YourMod.E2E.Tests -c Release --no-build \
       --filter "Category=E2E"
@@ -191,7 +194,10 @@ jobs:
   ```
 
   `atlas stage` runs the engine-assembly staging decision in its own process, so the test run
-  finds nothing left to do and never pays the fail-then-rerun cycle. Scenario bodies must stay
+  finds nothing left to do and never pays the fail-then-rerun cycle. Build against the newest
+  install you target: staging can put an older install's engine assemblies into an output built
+  against a newer one, but not the reverse, which is why Atlas's own `ci.yml` builds this lane
+  against the highest version in it. Scenario bodies must stay
   inside the API surface every targeted version shares; see [[Compatibility]] and the
   cross-version rules in [[Writing Scenarios]].
 - **The shutdown flake**: Vintage Story (confirmed on 1.22.2 and 1.22.3) occasionally throws a

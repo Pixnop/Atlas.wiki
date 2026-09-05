@@ -51,7 +51,7 @@ Thrown when Atlas cannot prepare the test environment. Common causes:
   against this install. A one-shot script that runs each install exactly once cannot absorb
   that re-run, so pre-stage in a separate process instead, with `atlas stage <dir-or-dll>`
   (see [[CLI]]) ahead of the `--no-build` test run. Background:
-  [Multi-install runs](Compatibility#multi-install-runs-no-rebuild-needed) in [[Compatibility]].
+  [Multi-install runs](Compatibility#multi-install-runs-no-rebuild-needed).
 - **Two hosts requested concurrently**: `HostRegistry.GetOrCreateAsync` throws this if a
   second scenario class tries to get a host while one is already in flight. This should only
   happen if `[assembly: CollectionBehavior(DisableTestParallelization = true)]` is missing;
