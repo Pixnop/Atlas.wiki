@@ -2,7 +2,8 @@
 
 Atlas has three layers: an engine that owns the embedded server and the game thread, an
 xUnit adapter that discovers and schedules scenarios, and a bridge mod that hands the live
-game API from inside the server to the engine.
+game API from inside the server to the engine. Two runners drive the adapter: VSTest under
+`dotnet test`, and the `atlas` CLI.
 
 This page condenses the design spec and feasibility spike that shaped Atlas; both live
 in-repo under `docs/specs/` and `docs/feasibility-spike.md` for the full engineering
@@ -12,18 +13,25 @@ rationale.
 
 ```mermaid
 flowchart TB
-    Runner["xUnit test runner"]
+    Runner["VSTest (dotnet test)"]
+    Cli["Atlas.Cli (the atlas CLI)<br/>hosts an in-process xunit runner,<br/>one worker subprocess per class<br/>under --parallel"]
     Adapter["Atlas.XUnit (adapter)<br/>discovers [AtlasScenario], builds fixtures,<br/>posts scenario delegates onto the game thread"]
     Engine["Atlas / Internal (engine)<br/>owns the game thread, the tick pump,<br/>mod staging, the scheduler, the watchdog"]
     Bridge["AtlasBridge (bridge)<br/>ModSystem loaded by the embedded server,<br/>captures ICoreServerAPI, hands it to the<br/>engine, drives Ticks/Until"]
     Server["Vintage Story ServerMain<br/>(embedded, isDedicatedServer: false)"]
 
-    Runner --> Adapter --> Engine --> Bridge --> Server
+    Runner --> Adapter
+    Cli --> Adapter
+    Adapter --> Engine --> Bridge --> Server
 ```
 
 `Atlas` (the engine) does not depend on xUnit: bootstrap, mod staging, the scheduler and the
-bridge rendezvous are runner-agnostic, so a future CLI (tracked as issue #3) can reuse them
-unchanged. Test authors only ever reference `Atlas.XUnit`.
+bridge rendezvous are runner-agnostic. The `atlas` CLI is what that buys. It ships as its own
+dotnet tool (`Pixnop.Atlas.Cli`), drives the same adapter through an in-process xunit runner
+instead of VSTest, and deliberately carries no copy of the harness: it resolves `Atlas`,
+`Atlas.XUnit` and `AtlasBridge` out of the scenario assembly's own output directory at run
+time, so the assembly's versions are the ones that run. Test authors only ever reference
+`Atlas.XUnit`. See [[CLI]].
 
 ## One live server per process
 
@@ -31,8 +39,11 @@ Vintage Story's embedding path relies on process-wide statics (`ServerMain.Logge
 `GamePaths.DataPath`, `RuntimeEnv.ServerMainThreadId`, the global `TyronThreadPool.Inst`).
 The feasibility spike proved sequential reuse is safe: many server lifecycles, one after
 another, in the same process. Running two servers *concurrently* in one process is not
-supported and is not attempted. This is why parallel scenario execution is out of scope for
-v1 and requires multi-process orchestration instead (tracked as issue #1).
+supported and is not attempted. This is why parallelism is multi-process: `atlas run
+--parallel` orchestrates one worker subprocess per scenario class, each booting its own
+server, while scenarios within a class stay sequential. Under `dotnet test` the whole run
+stays sequential, which is what `[assembly: CollectionBehavior(DisableTestParallelization =
+true)]` is for.
 
 ## The game thread and the pump
 
@@ -86,11 +97,25 @@ listener that feeds `Ticks`/`Until`.
 ## World lifecycle
 
 - One xUnit class fixture = one server, one fresh world, one scratch data path per test
-  class. Scenarios in a class run sequentially against that world (the adapter disables
-  xUnit's test parallelization for the assembly).
-- `[AtlasScenario(FreshWorld = true)]` tears the class world down and reboots it before that
-  scenario runs, for scenarios that pollute world state heavily.
-- Cross-class isolation is total: fresh server, fresh world, fresh scratch path every time.
+  class. Scenarios in a class run sequentially against that world: the test assembly declares
+  `[assembly: CollectionBehavior(DisableTestParallelization = true)]`, and `HostRegistry`
+  enforces that rather than trusting it.
+- Three per-scenario opt-outs occupy the same lifecycle slot, before the scenario body runs
+  and mutually exclusive with each other. `FreshWorld` recycles the host: new server, new
+  world, new scratch path. `RollbackWorld` restores the class world to a snapshot, captured
+  lazily at the class's first rollback request, without rebooting. `RestartWorld` shuts the
+  host down gracefully and boots a replacement against the save the shutdown persisted. See
+  [[Writing Scenarios]] for what each one covers.
+- `HostRegistry` owns the single live host of the process, scoped to one scenario class at a
+  time, on three rules. A second host requested while another request is in flight throws
+  `AtlasSetupException`, naming the missing `CollectionBehavior` declaration. A class marked
+  dead (a crash, or a scenario abandoned after a watchdog timeout) never gets another host, so
+  its remaining scenarios fail fast instead of cascading into timeouts. And a cached host that
+  a later `ServerHost` boot superseded, its tick feed severed by the boot's rendezvous reset so
+  every tick wait on it would hang, is disposed and rebooted instead of handed back.
+- Cross-class isolation is total: fresh server, fresh world, fresh scratch path every time. A
+  class that ended green has its scratch directory swept at teardown; a red one keeps it, for
+  the `server-main.log` inside. See [[Troubleshooting]].
 
 ## Crash and watchdog error paths
 
@@ -132,3 +157,9 @@ flowchart TD
 The full decisions table, error handling model, and out-of-scope list live in
 `docs/specs/2026-07-02-atlas-design.md` in the repository. The empirical groundwork
 (bootstrap gotchas, determinism evidence, prior art) lives in `docs/feasibility-spike.md`.
+
+Two mechanisms that hang off the layers above are documented on their own pages: the
+`EngineCompat` shim and the engine-assembly auto-staging preflight, which are what let one
+build boot against several game versions ([[Compatibility]]), and the test player's
+observation capture, which drains the packets the server sent that player out of its dummy
+connection instead of rendering them ([[Client-Side Testing]]).
