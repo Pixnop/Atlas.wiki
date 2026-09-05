@@ -134,8 +134,8 @@ jobs:
           name: e2e-tests-trx-${{ matrix.vs-version }}
           path: TestResults/*.trx
 
-      # A red class keeps its scratch directory for its server-main.log. On a runner that
-      # evidence dies with the job unless it is uploaded.
+      # A red class keeps its scratch directory for the server-main.log inside it; on a
+      # runner that evidence dies with the job unless it is uploaded.
       - name: Upload kept scratch server logs
         if: failure()
         uses: actions/upload-artifact@v4

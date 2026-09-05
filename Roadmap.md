@@ -1,6 +1,7 @@
 # Roadmap
 
-Open issues on the [issue tracker](https://github.com/Pixnop/Atlas/issues), one line each.
+What is open on the [issue tracker](https://github.com/Pixnop/Atlas/issues), and where each
+one stands.
 
 | Issue | Title | Where it stands |
 |---|---|---|
