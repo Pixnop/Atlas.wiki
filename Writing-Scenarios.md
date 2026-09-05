@@ -213,6 +213,12 @@ instrumented live runs) is written up in
   See The isolation trilogy below for how to choose.
 - Cross-class isolation is total: every test class gets its own server, world, and scratch
   path.
+- **Scenarios in a class run in no guaranteed order.** xUnit does not run test methods in
+  source order, and runners differ: plain `dotnet test`, an IDE test explorer and `atlas run`
+  can each pick a different one. Never write a scenario that depends on an earlier scenario of
+  the same class having run, and read the ordering notes under `RollbackWorld` and
+  `RestartWorld` below before mixing isolation modes in one class. Whether Atlas should offer
+  ordering of its own is [issue #67](https://github.com/Pixnop/Atlas/issues/67).
 
 ### The isolation trilogy
 
@@ -278,9 +284,14 @@ captured, and later rollback-enabled scenarios in the class are rolled back to t
 snapshot. Classes that never set `RollbackWorld` pay nothing. The callout: anything a
 NON-rollback scenario mutates before the first rollback-enabled one runs becomes part of
 the snapshot, and every later rollback restores that polluted baseline, not the freshly
-booted world. If the class mixes rollback and shared-world scenarios, put the first
-rollback-enabled scenario before the mutating ones, or accept that the baseline is
-whatever the world looked like when the first rollback request captured it.
+booted world. Source order does not fix this, because scenario order within a class is not
+yours to pick (see World lifecycle and isolation above). Two things do: mark every mutating
+scenario of the class `RollbackWorld = true`, so whichever one runs first captures the
+freshly booted world and the others are restored to it, or split the shared-world scenarios
+into their own class. Imposing an order with xUnit's own `[TestCaseOrderer]` also works, at
+the author's risk: it makes the baseline depend on an order Atlas neither sets nor checks.
+Whether Atlas should offer ordering of its own is
+[issue #67](https://github.com/Pixnop/Atlas/issues/67).
 
 **Fail closed, visibly.** If capture or restore fails for any reason (including engine
 internals drifting in a future game version), Atlas falls back to the full host recycle:
@@ -475,10 +486,9 @@ public async Task Seeded_state_survives_a_server_restart()
 
 Semantics worth knowing:
 
-- **No intra-class ordering**: xUnit does not guarantee scenario execution order within a
-  class, and runners differ (plain `dotnet test`, IDE explorers and `atlas run` can each pick
-  a different order). Never depend on an earlier scenario having seeded state for a restart
-  scenario; seed at fixture boot instead.
+- **No intra-class ordering**: scenarios in a class run in no guaranteed order (see World
+  lifecycle and isolation above), so never depend on an earlier scenario having seeded state
+  for a restart scenario; seed at fixture boot instead.
 - **Cost: one graceful shutdown plus one full boot**, the same order of magnitude as
   `FreshWorld`. That is the point, not a defect: the boot IS the round trip under test. If
   the restart scenario is the first of its class (or the class does not own the live host
@@ -598,7 +608,7 @@ dimension-correct as long as both corners of the box carry that same dimension.
   to `Cuboidi` for call sites that only need the bounds.
 - `EntitiesIn(WorldArea area)` is the dimension-aware query surface. `BlockPos.Area(radius)`
   returns a `WorldArea` that inherits the source position's dimension, so
-  `world.EntitiesIn(pos.Area(5))` queries the same dimension `pos` is in.
+  `World.EntitiesIn(pos.Area(5))` queries the same dimension `pos` is in.
 - `EntitiesIn(Cuboidi area)` is kept for back-compat and is documented as dimension 0; it is
   implemented as `EntitiesIn(new WorldArea(area, dimension: 0))`.
 - `SpawnEntity(entityCode, pos)` spawns the entity in `pos`'s dimension. This required an
@@ -726,7 +736,7 @@ of ticks later; `IsConnected` reports the settled truth, not the in-flight state
 the state instead of asserting right after the kick:
 
 ```csharp
-await world.Until(() => !player.IsConnected);
+await World.Until(() => !player.IsConnected);
 ```
 
 Once the drop has settled, the kicked player's socket slot and name claim are released, so
@@ -753,6 +763,29 @@ Real network clients (as opposed to in-memory headless players) remain a separat
 explored in a feasibility spike but not shipped (see the last section of
 [[Client-Side Testing]]). What the server sends a headless test player is already assertable
 without one, through `ITestPlayer.Client`.
+
+## Cross-version scenarios
+
+One build of a test assembly can run against several game installs: the `EngineCompat` shim
+and the engine-assembly auto-staging preflight carry the prebuilt path, and the per-push
+`prebuilt-cross-install` CI lane proves it (see [[Compatibility]]). Staging swaps the engine
+assembly, it does not invent engine surface, so a scenario body meant to run on more than one
+version has to stay inside what those versions share:
+
+- **A member only the newer engine has still fails on the older one.** The assembly compiled
+  against the newer dlls, so the failure arrives at run time as a `MissingMethodException`,
+  not at build time.
+- **Enum values are compile-time constants.** A scenario comparing against a member whose
+  position shifted between versions reads the wrong value on the other line;
+  `EnumClientState.Playing` is the known case, which is why Atlas's own join lifecycle
+  resolves it from the loaded engine at run time instead of comparing against the constant.
+- **Members that changed between field and property bind to one shape only.** `Entity.Pos` and
+  `Entity.ServerPos` became properties in 1.22, so read a spawned entity's position through
+  `SidedPos`, a property on every supported version, as Atlas itself does.
+
+A scenario suite that only ever runs against one install can ignore all of this. Atlas's own
+samples stay inside the shared surface because the cross-install lane runs them on both ends
+of the matrix.
 
 ## Asserts
 
