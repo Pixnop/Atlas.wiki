@@ -1,5 +1,24 @@
 # Troubleshooting
 
+## Where the server logs are
+
+Every embedded server works in its own scratch data directory, holding the world save, the
+staged mods and the server's own logs. It is created under the system temp path as
+`<temp>/atlas/<guid>`, one per host, and the file worth opening first is
+`<temp>/atlas/<guid>/Logs/server-main.log` (so `/tmp/atlas/<guid>/Logs/server-main.log` on
+Linux). Atlas names the directory in its failure messages. Everything Atlas cannot observe
+from outside lives in that log: the engine's stop reason, the failing thread's stack, the mod
+loader's own report.
+
+Since 0.9.1 the directory is swept at teardown, but only when nothing argues for keeping it:
+no scenario of the owning class failed, the host did not crash, and its game thread joined
+within the teardown bound. Anything red keeps its scratch untouched, which is the point, since
+that log is the post-mortem trail the failure messages point at. Set `ATLAS_KEEP_SCRATCH=1` to
+keep every scratch directory, green ones included, while debugging.
+
+On CI the directory dies with the runner, so upload it as an artifact when a job fails; see
+[[CI Recipes]] for the step Atlas's own workflow uses.
+
 ## AtlasSetupException
 
 Thrown when Atlas cannot prepare the test environment. Common causes:
@@ -20,9 +39,19 @@ Thrown when Atlas cannot prepare the test environment. Common causes:
   folder, naming both the source and destination paths and carrying the underlying file
   system error as the inner exception.
 - **"Bridge mod did not start"** or a mod loader rejection (bad `modinfo.json`, dependency
-  resolution failure): the exception message includes the mod loader's own report. Check the
-  embedded server's own logs, which land in the scenario's scratch data path (printed on
-  failure; look for a temp directory created per test class under the OS temp folder).
+  resolution failure): the exception message includes the mod loader's own report, and the
+  server's own log has the rest (see Where the server logs are above).
+- **"VintagestoryAPI.dll was already loaded ... before Atlas's staging preflight could run"**,
+  typically on the first run after repointing `VINTAGE_STORY` at a different install. The test
+  output carries its own copy of the engine assembly and Atlas re-stages it from whichever
+  install `VINTAGE_STORY` names, but a copy already loaded into the process cannot be swapped,
+  so the run fails instead of mixing two versions and dying later with a cryptic
+  `TypeLoadException`. The message states which remedy applies: when Atlas managed to re-stage
+  the file on disk, a plain re-run passes with no rebuild; otherwise rebuild the test project
+  against this install. A one-shot script that runs each install exactly once cannot absorb
+  that re-run, so pre-stage in a separate process instead, with `atlas stage <dir-or-dll>`
+  (see [[CLI]]) ahead of the `--no-build` test run. Background:
+  [Multi-install runs](Compatibility#multi-install-runs-no-rebuild-needed) in [[Compatibility]].
 - **Two hosts requested concurrently**: `HostRegistry.GetOrCreateAsync` throws this if a
   second scenario class tries to get a host while one is already in flight. This should only
   happen if `[assembly: CollectionBehavior(DisableTestParallelization = true)]` is missing;
@@ -128,8 +157,10 @@ before ever calling the engine's `Stop`.
 Vintage Story (confirmed on 1.22.2 and 1.22.3) has a known shutdown flake in the embedded
 server: it occasionally throws a `NullReferenceException` from `ServerSystemMonitor.Dispose()`
 while tearing down. Atlas catches and swallows this specific failure at teardown; it does not
-affect scenario results and is not something a test author needs to work around. Tracked
-upstream as [issue #8](https://github.com/Pixnop/Atlas/issues/8) for visibility.
+affect scenario results and is not something a test author needs to work around. It is an
+engine bug, reported upstream as
+[VintageStory-Issues#9798](https://github.com/anegostudios/VintageStory-Issues/issues/9798);
+Atlas tracked the investigation as [issue #8](https://github.com/Pixnop/Atlas/issues/8).
 
 The swallow is instrumented rather than silent: when it happens, the run's stderr carries
 
