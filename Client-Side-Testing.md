@@ -9,7 +9,7 @@ packet with the engine's own serializer, so a scenario reads block highlights, p
 mod-channel packets and chat lines exactly as a client would have received them. No window, no
 GPU, no new dependency.
 
-The first consumer is Caminus, a thermal mod whose server side drives an overlay through
+The first consumer is a real mod's thermal overlay, driven from the server through
 `HighlightBlocks(player, slot, ...)`, `SpawnParticles(...)` and a protobuf packet on its mod
 channel: it asserts the whole overlay (54 highlighted blocks, packets, particles, command
 replies) with zero client. The engineering record, tap point and engine symbol table are in
