@@ -6,8 +6,19 @@ lets you write deterministic scenarios in plain C# with xUnit.
 
 Atlas is generic: any Vintage Story mod is testable, with no dependency on any particular mod.
 
-**Current version: v0.12.1**, published on
-[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). The 0.12 line makes the client side
+**Current version: v0.13.0**, published on
+[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). 0.13.0 adds no API and carries one
+breaking change: `atlas fixture` and worker mode need a scenario assembly rebuilt against this
+release, because the CLI now calls `Atlas.XUnit` by compiled signature instead of by member
+name, and a mismatch exits 2 with one line naming both versions in place of the three different
+endings it used to have (`atlas stage` is unaffected, having called `Atlas` this way since
+0.11.0). An exception thrown by an `Until` predicate now faults that wait, on the tick it was
+thrown, instead of going unhandled into the engine's tick loop and leaving the scenario to hang
+until its watchdog fired. The rest is housekeeping a consumer still sees: the XML documentation
+shipped in the packages was audited against the code it describes, the assemblies report the
+release version instead of the `0.1.0.0` every one of them had claimed since 0.1.0, the packages
+carry an icon and a readme written for nuget.org, and `samples/` gained a README plus scenarios
+for test players and world isolation. The 0.12 line makes the client side
 of a mod assertable with no client process: `ITestPlayer.Client` captures what the server
 sends a test player, decoded as a real client would decode it, so a scenario reads
 `Highlights(slot)` (block highlight positions and colors, the slot's current state),
@@ -16,10 +27,10 @@ network channel messages, decoded through the server's own registry) and `ChatLi
 color records carrying the raw packed `Color` plus a decoded `Rgba` in the byte order each
 effect renders with. `ITestPlayer.Say(message)` speaks through the real client chat packet
 path, so command replies land in `ChatLines()`, readable right after the call returns.
-Field-validated by Caminus, the first consumer, which asserts its thermal overlay with zero client
-(see [[Client-Side Testing]]). Atlas also builds against Vintage Story 1.22.4 through 1.22.7
-again, with the floor 1.21.7 and the latest stable 1.22.7 on the per-push CI lane and 1.22.0
-to 1.22.6 on the weekly sweep. Earlier releases completed the differential-CI toolkit
+Field-validated by the first consumer, a real mod whose thermal overlay is asserted with zero
+client (see [[Client-Side Testing]]). Atlas also builds against Vintage Story 1.22.4 through
+1.22.7 again, with the floor 1.21.7 and the latest stable 1.22.7 on the per-push CI lane and
+1.22.0 to 1.22.6 on the weekly sweep. Earlier releases completed the differential-CI toolkit
 (`atlas diff --json-tests` for per-test outcome, duration and stdout in the diff's JSON,
 `atlas stage` to pre-stage the engine assembly ahead of a one-shot `--no-build` run), made
 differential testing first class (`atlas diff`, exit codes gating CI directly), exposed the
