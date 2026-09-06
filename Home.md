@@ -67,7 +67,8 @@ Run it with `dotnet test`. No client, no window, no manual server setup.
 | [[Client-Side Testing]] | Asserting what the server sends a test player (highlights, particles, mod-channel packets, chat) with no client process, `Say` and its wait guarantee, what a mod must expose, where the headless-client work stands |
 | [[Mod Staging]] | Folder/zip/dll staging, `AtlasMods`, the MSBuild `AtlasMod` sugar |
 | [[CLI]] | The `atlas run` reference, filtering and listing, worker mode and the JSONL protocol, multi-process `--parallel` execution, authoring world fixtures with `atlas fixture`, differential TRX comparison with `atlas diff`, pre-staging a test output with `atlas stage` |
-| [[Architecture]] | The three layers, the game-thread pump, the bridge rendezvous |
+| [[Architecture]] | The three layers, the game-thread pump, the bridge rendezvous, the patterns in use, the decision records |
+| [[Glossary]] | One canonical name per concept, and the synonyms this project avoids |
 | [[CI Recipes]] | GitHub Actions recipe, version matrix, TRX output, parallel execution |
 | [[Compatibility]] | Supported Vintage Story versions, multi-install auto-staging (build newest, run older), the weekly sweep |
 | [[Troubleshooting]] | Common exceptions and how to resolve them |

@@ -7,6 +7,7 @@
 - [[Mod Staging]]
 - [[CLI]]
 - [[Architecture]]
+- [[Glossary]]
 - [[CI Recipes]]
 - [[Compatibility]]
 - [[Troubleshooting]]
