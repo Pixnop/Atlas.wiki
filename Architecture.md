@@ -90,9 +90,10 @@ listener that feeds `Ticks` and `Until`. It doubles as the natural place to host
 Atlas needs to inject into the running server.
 
 The host stages `AtlasBridge.dll` alone, into a `BridgeMod` folder under the scratch data
-path, never alongside the mod under test. The mod-under-test staging is fed from the
-consumer's bin directory, which is full of non-mod dlls (test framework, mocking libraries
-and the rest) that the ModLoader would scan just as happily.
+path, never alongside the mod under test. The bridge ships in the consumer's bin directory,
+which is full of non-mod dlls (test framework, mocking libraries and the rest); pointing the
+ModLoader at that directory to reach the bridge would make the game scan all of them, so the
+host copies it out to a folder of its own.
 
 That isolation has a consequence: the ModLoader loads its own copy of the file out of
 `BridgeMod/`, so the mod's assembly instance is not the one the host references through its
@@ -184,7 +185,7 @@ flowchart TD
 
 ## Patterns in use
 
-The recurring shapes in the code, named here so a second contributor can recognise them
+The recurring shapes in the code, named here so a second contributor can recognize them
 instead of rediscovering them. A pattern earns its place in Atlas only if it removes
 duplication, isolates an axis that really varies, or opens a seam that is otherwise hard to
 test.
@@ -192,7 +193,7 @@ test.
 - **Adapter with feature detection**, over the engine-version axis. Probe the loaded engine
   for the shape it has instead of switching on its version number, so forks and unreleased
   builds work whenever their members do. `Atlas/Internal/Bootstrap/EngineCompat.cs`: the
-  `Lazy` handles, `ValidateAtBoot`, and the floor check that deliberately lets unrecognised
+  `Lazy` handles, `ValidateAtBoot`, and the floor check that deliberately lets unrecognized
   version schemes through. See [ADR 0003](https://github.com/Pixnop/Atlas/blob/main/docs/adr/0003-engine-compatibility-by-shape-probing.md).
 - **Humble Object**, a pure decision core behind a thin IO shell. Put the branches somewhere
   that needs neither disk nor a booted server, so they can be tested in milliseconds.

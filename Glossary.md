@@ -34,7 +34,7 @@ thing. Where a plausible synonym exists and is deliberately not used, it is list
 | **snapshot** | The captured world state a rollback restores to: `WorldSnapshot`, captured lazily at a class's first rollback request. | "checkpoint", "backup" |
 | **rollback** | Restoring the class world to its snapshot in place, without a boot. What `RollbackWorld` costs. See [[Writing Scenarios]] for what it does and does not restore. | "reset", "revert" |
 | **degrade** | A rollback that could not be trusted and fell back to a full recycle, with a structured reason: `RollbackDegradeReason`, worded once in `RollbackDegrade.Describe`. Reported in the scenario's own test output, and fatal only under `StrictIsolation`. | "rollback failure": the scenario still runs against a clean world. |
-| **harvest** | Shutting a host down gracefully and taking the world save it persisted. `HostRegistry.ShutDownAndHarvestSavePathAsync`, used by a restart and by `atlas fixture`. | "export", "dump" |
+| **harvest** | Shutting a host down gracefully and taking the world save it persisted. `atlas fixture` does it through `HostRegistry.ShutDownAndHarvestSavePathAsync`; `RestartAsync` does the same thing inline, disposing the host and reading the save out of its scratch path. | "export", "dump" |
 | **isolation summary** | The per-class line printed at a host hand-off, totalling that class's captures, rollbacks, degrades, recycles and restarts. `IsolationTally`, `IsolationSummarySink`. | "the isolation report" |
 
 ## Staging and scratch

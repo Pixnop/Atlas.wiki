@@ -205,8 +205,8 @@ instrumented live runs) is written up in
 
 - One scenario class equals one server, one fresh world, one scratch data path, shared by
   every scenario in that class. Not an xUnit class fixture: Atlas uses none, and
-  `HostRegistry` owns the lifetime (see [[Architecture]]). **World state persists between scenarios of the same
-  class** unless you opt out.
+  `HostRegistry` owns the lifetime (see [[Architecture]]). **World state persists between
+  scenarios of the same class** unless you opt out.
 - Three per-scenario opt-outs cover the three things "a clean run" can mean:
   `[AtlasScenario(FreshWorld = true)]` (a brand-new world on a rebooted server),
   `[AtlasScenario(RollbackWorld = true)]` (the same world restored in place, no reboot) and
