@@ -23,9 +23,10 @@ On CI the directory dies with the runner, so upload it as an artifact when a job
 
 Thrown when Atlas cannot prepare the test environment. Common causes:
 
-- **`VINTAGE_STORY` is unset, or does not point at a folder containing
-  `VintagestoryAPI.dll`.** Atlas needs this to locate the game's binaries and libraries for
-  assembly resolution.
+- **`VINTAGE_STORY` is unset, or does not point at the Vintage Story install directory (the
+  one holding `VintagestoryLib.dll` next to `VintagestoryAPI.dll`).** Atlas needs this to
+  locate the game's binaries and libraries for assembly resolution, and it probes for
+  `VintagestoryLib.dll`, so an API-only folder fails the check.
 - **`VintagestoryAPI.dll` is present in the test output without `VintagestoryAPI.pdb`.** The
   boot preflight fails fast because the game cannot initialize its logger without the pdb; see
   [the dedicated section below](#typeinitializationexception-in-loggerbase-at-server-boot-missing-vintagestoryapipdb)
@@ -122,7 +123,8 @@ add the import if missing, rebuild, and re-run. See [[Getting Started]].
 
 Both the build (compiling against `VintagestoryAPI.dll`) and the test run (booting the
 embedded server) need this environment variable. Set it once in your shell profile or CI
-environment to the folder containing `VintagestoryAPI.dll`:
+environment to the install directory, the one holding `VintagestoryLib.dll` next to
+`VintagestoryAPI.dll`:
 
 ```sh
 export VINTAGE_STORY=/opt/vintagestory

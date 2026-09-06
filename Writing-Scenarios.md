@@ -203,8 +203,9 @@ instrumented live runs) is written up in
 
 ## World lifecycle and isolation
 
-- One xUnit class fixture equals one server, one fresh world, one scratch data path, shared
-  by every scenario in that class. **World state persists between scenarios of the same
+- One scenario class equals one server, one fresh world, one scratch data path, shared by
+  every scenario in that class. Not an xUnit class fixture: Atlas uses none, and
+  `HostRegistry` owns the lifetime (see [[Architecture]]). **World state persists between scenarios of the same
   class** unless you opt out.
 - Three per-scenario opt-outs cover the three things "a clean run" can mean:
   `[AtlasScenario(FreshWorld = true)]` (a brand-new world on a rebooted server),
@@ -469,7 +470,7 @@ reload) are finally writable. Neither of the other modes exercises this path: `F
 throws the world away, and `RollbackWorld` restores state without restarting the server.
 
 ```csharp
-// Seed the state at class-fixture boot (from your test fixture mod, or an
+// Seed the state at class-host boot (from your test fixture mod, or an
 // [AtlasDataFiles]-seeded config the mod reads in StartServerSide), NOT from
 // an earlier scenario in the same class: xUnit gives no execution-order
 // guarantee within a class, so a seed-then-restart scenario pair can run in
@@ -488,7 +489,7 @@ Semantics worth knowing:
 
 - **No intra-class ordering**: scenarios in a class run in no guaranteed order (see World
   lifecycle and isolation above), so never depend on an earlier scenario having seeded state
-  for a restart scenario; seed at fixture boot instead.
+  for a restart scenario; seed at class-host boot instead.
 - **Cost: one graceful shutdown plus one full boot**, the same order of magnitude as
   `FreshWorld`. That is the point, not a defect: the boot IS the round trip under test. If
   the restart scenario is the first of its class (or the class does not own the live host

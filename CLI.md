@@ -24,9 +24,10 @@ atlas --version                                              # print the tool ve
 ```
 
 `run`, `fixture` and `stage` need `VINTAGE_STORY` set to the Vintage Story install
-directory, same as `dotnet test` (see [[Getting Started]]). The variable is validated up
-front, so a missing install fails fast at the CLI boundary instead of deep inside the first
-scenario's fixture. `diff` needs neither `VINTAGE_STORY` nor a scenario assembly: it reads
+directory, the one holding `VintagestoryLib.dll` next to `VintagestoryAPI.dll`, same as
+`dotnet test` (see [[Getting Started]]). The variable is validated up front, so a missing
+install fails fast at the CLI boundary instead of deep inside the first scenario's host
+boot. `diff` needs neither `VINTAGE_STORY` nor a scenario assembly: it reads
 only the two TRX files.
 
 ## atlas run
@@ -278,7 +279,7 @@ no `VINTAGE_STORY`.
 | `--parallel [N]` | run: parallel | Run the classes on N worker subprocesses; N defaults to min(cores / 2, class count). |
 | `--worker-timeout <s>` | run: parallel | Kill a worker stuck on one class for more than `<s>` seconds (default 600) and fail the class. |
 | `--trx <path>` | run: parallel | Write one aggregated VSTest-style TRX report covering every class. |
-| `--scenario <substring>` | fixture | Required: display-name substring selecting the builder scenario; must match exactly one. |
+| `--scenario <substring>` | fixture | Required: display-name substring selecting the builder scenario. Same ordinal, case-insensitive substring match as `run --filter`, plus the rule that it must select exactly one scenario. |
 | `--out <path>` | fixture | Required: where to write the `.vcdbs` fixture; parent directories created as needed. |
 | `--force` | fixture | Overwrite an existing `--out` file. |
 | `--json` | diff | Emit the comparison as a versioned JSON document instead of the console report. |
