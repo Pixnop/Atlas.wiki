@@ -4,8 +4,9 @@
 
 - A Vintage Story 1.21+ install (server or client, either works: Atlas only needs
   `VintagestoryAPI.dll` and the game's own libraries). 1.21.0 is the floor since Atlas 0.9.0
-  (1.22.x and 1.21.7 are CI-verified on every push, 1.20.x works best effort); 1.19.x and
-  older are rejected at boot. See [[Compatibility]] for the full per-version sweep results.
+  (1.21.7 and the latest stable 1.22.7 are CI-verified on every push, the rest of the 1.22
+  line on the weekly sweep, 1.20.x works best effort); 1.19.x and older are rejected at boot.
+  See [[Compatibility]] for the full per-version sweep results.
 - The `VINTAGE_STORY` environment variable set to the Vintage Story install directory (the
   one holding `VintagestoryLib.dll` next to `VintagestoryAPI.dll`, which is what Atlas
   checks for).

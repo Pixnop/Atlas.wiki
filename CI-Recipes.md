@@ -156,9 +156,11 @@ jobs:
   `Atlas.Pure.Tests` and `Atlas.Engine.Tests`.
 - **Version matrix pattern**: floor plus latest is the cheap matrix that still catches both
   ends of the supported range, with `fail-fast: false` so one leg failing does not hide the
-  others. Atlas's own `ci.yml` runs a wider spread because it is the harness; a mod's suite
-  rarely needs more than its own floor and the current stable, plus a full compatibility sweep
-  across major/minor versions on a schedule (see [[Compatibility]]).
+  others. Atlas's own `ci.yml` runs the same two versions per push, splitting each into three
+  whole-class shards to keep the pull request verdict near nine minutes, and leaves the wider
+  spread to a full compatibility sweep across major/minor versions on a schedule (see
+  [[Compatibility]]). A mod's suite rarely needs more than its own floor and the current
+  stable.
 - **Scratch logs as artifacts**: a failing scenario class keeps its scratch directory, whose
   `server-main.log` is where the engine wrote the stop reason and the failing stack. Uploading
   it on failure is what makes a red CI run diagnosable without a local repro. See

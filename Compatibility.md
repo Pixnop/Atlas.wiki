@@ -10,10 +10,10 @@ embedded server:
 |---------|--------|-------|
 | 1.22.7 | Compatible | All E2E scenarios green, tested on every push (latest stable) |
 | 1.22.4-1.22.6 | Compatible | Build verified (the 1.22.4 nullable-inventory annotation is handled since 0.12.0); swept weekly, not tested per push |
-| 1.22.3 | Compatible | All E2E scenarios green, tested on every push |
-| 1.22.2 | Compatible | All E2E scenarios green, tested on every push |
-| 1.22.1 | Compatible | All E2E scenarios green, tested on every push |
-| 1.22.0 | Compatible | All E2E scenarios green, tested on every push |
+| 1.22.3 | Compatible | All E2E scenarios green; swept weekly, not tested per push |
+| 1.22.2 | Compatible | All E2E scenarios green; swept weekly, not tested per push |
+| 1.22.1 | Compatible | All E2E scenarios green; swept weekly, not tested per push |
+| 1.22.0 | Compatible | All E2E scenarios green; swept weekly, not tested per push |
 | 1.21.7 | Compatible | All E2E scenarios green, tested on every push (the CI-verified 1.21 version) |
 | 1.20.12 | Best effort | Full E2E suite green when rebuilt against its dlls; verified on the weekly sweep, not per push |
 | 1.19.8 | Not supported | Rejected at boot: `ServerMain.PreLaunch` and the `ServerProgramArgs` boot signature differ beyond what the shim bridges |
@@ -25,6 +25,10 @@ supported floor is **Vintage Story 1.21.0** since Atlas 0.9.0 (issue #15): the e
 compile-level gap below 1.22 was the server exit lifecycle, now owned by the runtime shim
 `EngineCompat` (exit-state field, `Stop` signature, network version read from the loaded
 engine's metadata), boot-validated fail-fast on engines whose layout drifted.
+
+Two versions run on every push in `.github/workflows/ci.yml`, the floor 1.21.7 and the latest
+stable 1.22.7, each splitting the engine E2E suite into three whole-class shards; everything
+else in the table, 1.22.0 through 1.22.6 included, is covered by the weekly sweep below.
 
 ## Below the floor
 
@@ -124,7 +128,10 @@ matrix of Vintage Story versions. For each version:
    `incompatible (API)` (build failed), or `partial` (build succeeded but at least one E2E
    suite failed), with a short note naming which suite failed for `partial`.
 5. An `aggregate` job collects every version's verdict artifact and renders a consolidated
-   table into the workflow's step summary.
+   table into the workflow's step summary. It fails the run when a version at or above the
+   floor (1.21.7) comes back as anything other than `compatible`, or when a leg produced no
+   verdict at all: since `ci.yml` stopped running 1.22.0 to 1.22.6 per push, this sweep is
+   the only thing watching them.
 
 ## Running it manually
 

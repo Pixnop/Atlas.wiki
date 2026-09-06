@@ -18,10 +18,10 @@ effect renders with. `ITestPlayer.Say(message)` speaks through the real client c
 path, so command replies land in `ChatLines()`, readable right after the call returns.
 Field-validated by Caminus, the first consumer, which asserts its thermal overlay with zero client
 (see [[Client-Side Testing]]). Atlas also builds against Vintage Story 1.22.4 through 1.22.7
-again: 1.22.7 joins the per-push CI matrix, 1.22.4 to 1.22.6 the weekly sweep. Earlier
-releases completed the differential-CI toolkit (`atlas diff --json-tests` for per-test
-outcome, duration and stdout in the diff's JSON, `atlas stage` to pre-stage the engine
-assembly ahead of a one-shot `--no-build` run), made
+again, with the floor 1.21.7 and the latest stable 1.22.7 on the per-push CI lane and 1.22.0
+to 1.22.6 on the weekly sweep. Earlier releases completed the differential-CI toolkit
+(`atlas diff --json-tests` for per-test outcome, duration and stdout in the diff's JSON,
+`atlas stage` to pre-stage the engine assembly ahead of a one-shot `--no-build` run), made
 differential testing first class (`atlas diff`, exit codes gating CI directly), exposed the
 embedded server's real entity-simulation tick count (`IWorldSession.EntitySimulationTicks`),
 added engine-assembly auto-staging so a prebuilt test assembly runs against whichever install
