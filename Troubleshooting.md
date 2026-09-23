@@ -130,8 +130,9 @@ of the ambiguity above. 0.14.0 and earlier only ever produce the `CS0433`.
 
 The `xunit3` template defaults to `net8.0`, not `net10.0`. On that default framework,
 adding `Pixnop.Atlas.XUnit` hits one of the errors above instead: the NU1202 entry on
-0.14.1 and later, or the CS0246 "'Atlas' could not be found" entry on 0.14.0 and earlier.
-`CS0433` or `ATLAS001` only shows up once the project targets `net10.0`.
+0.14.1 and later, or, once a scenario uses Atlas, the CS0246 "'Atlas' could not be found"
+entry on 0.14.0 and earlier. `CS0433` or `ATLAS001` only shows up once the project targets
+`net10.0`.
 
 **Root cause**: `Pixnop.Atlas.XUnit` is built on xUnit v2 extensibility
 (`xunit.extensibility.execution` 2.9.x) and cannot run on xUnit v3's runtime. A project

@@ -40,8 +40,9 @@ running it inside a folder called `Xunit` names the project `Xunit` just as sure
 it would. Name the project anything except the id of a package it depends on (not
 `Pixnop.Atlas.XUnit`, not `Pixnop.Atlas`, not `xunit`, not `Xunit`). A project's identity to
 NuGet is its name, so a project named after one of its own dependencies makes restore see a
-cycle: it fails with `NU1108: Cycle detected`, for example `Xunit -> xunit (>= 2.9.3)`, and
-`dotnet add package` can refuse outright instead. See [[Troubleshooting]].
+cycle: it fails with `NU1108: Cycle detected`, for example `Xunit -> xunit (>= 2.9.3)`.
+`dotnet add package` also prints that a ProjectReference with the same name already exists,
+alongside this error, not instead of it. See [[Troubleshooting]].
 
 Add the `VintagestoryAPI` reference by hand (`dotnet add package` cannot add a raw
 `<Reference>`); game types like `BlockPos` appear directly in `IWorldSession` method
