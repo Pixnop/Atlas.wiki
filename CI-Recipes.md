@@ -208,6 +208,14 @@ jobs:
   and is not something CI needs to work around. It is an engine bug, tracked upstream as
   [VintageStory-Issues#9798](https://github.com/anegostudios/VintageStory-Issues/issues/9798).
   See [[Troubleshooting]].
+- **Performance baselines** (since 0.14.0, release candidate): `World.MeasureTicks(count)` can
+  back a CI performance gate the way a benchmark-baseline JSON plus a CI job does in other
+  harnesses. Keep a small baselines file (expected p95 busy time per pass, plus a tolerance),
+  have a scenario call `MeasureTicks` over a representative window and write its
+  `BusyTime.P95Ms` out, then fail the job only when the measured p95 exceeds
+  `expectedP95Ms + toleranceMs`. Keep the tolerance: a shared runner is noisier than a quiet
+  dev machine, and a gate without one fails on scheduling noise as often as on a real
+  regression. Full recipe, JSON shape and script: [[Measuring Server Cost]].
 - **Job timeouts**: set an explicit `timeout-minutes` on every job that boots a real server.
   A stuck embedded server boot (bad `VINTAGE_STORY`, corrupted download) should fail the job
   in minutes, not consume the whole Actions timeout budget.

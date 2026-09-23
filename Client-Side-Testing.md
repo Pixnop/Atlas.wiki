@@ -6,8 +6,13 @@ singleplayer client uses, and that connection receives every packet a real clien
 renders them, so the bytes wait in the connection's receive buffer. `ITestPlayer.Client` drains
 that buffer through the engine's own reader (`DummyTcpNetClient.ReadMessage()`) and decodes each
 packet with the engine's own serializer, so a scenario reads block highlights, particles,
-mod-channel packets and chat lines exactly as a client would have received them. No window, no
-GPU, no new dependency.
+mod-channel packets and chat lines exactly as a client would have received them, and
+`ITestPlayer.Say` sends chat the way a real client's chat box does. What this does not cover:
+nothing renders, so there is no window, no GPU, and no dialog or hotkey to assert on. That is a
+deliberate limit, not an oversight: Atlas runs no real client process at all, and the
+[feasibility spike](https://github.com/Pixnop/Atlas/blob/main/docs/specs/2026-07-17-client-side-testing.md)
+and its [September follow-up](https://github.com/Pixnop/Atlas/blob/main/docs/specs/2026-09-23-client-path-c.md)
+measure why a real headless client is not shipped yet (see Where this is going, below).
 
 The first consumer is a real mod's thermal overlay, driven from the server through
 `HighlightBlocks(player, slot, ...)`, `SpawnParticles(...)` and a protobuf packet on its mod

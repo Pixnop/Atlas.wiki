@@ -75,6 +75,8 @@ Run it with `dotnet test`. No client, no window, no manual server setup.
 |---|---|
 | [[Getting Started]] | Requirements, quickstart, first scenario, run |
 | [[Writing Scenarios]] | Attribute reference, parameterized scenarios (`[AtlasTheory]`), time model, the world-isolation trilogy (fresh, rollback, restart), world fixtures and schematics, data file seeding, dimensions, test players, command results, the `Api` escape hatch |
+| [[Boot Diagnostics]] | Reading `World.BootDiagnostics`, failing a class's boot outright with `StrictBootDiagnostics` |
+| [[Measuring Server Cost]] | Profiling a scenario's server-side cost with `MeasureTicks`, what it can and cannot see, wiring a CI performance-baseline gate |
 | [[Client-Side Testing]] | Asserting what the server sends a test player (highlights, particles, mod-channel packets, chat) with no client process, `Say` and its wait guarantee, what a mod must expose, where the headless-client work stands |
 | [[Mod Staging]] | Folder/zip/dll staging, `AtlasMods`, the MSBuild `AtlasMod` sugar |
 | [[CLI]] | The `atlas run` reference, filtering and listing, worker mode and the JSONL protocol, multi-process `--parallel` execution, authoring world fixtures with `atlas fixture`, differential TRX comparison with `atlas diff`, pre-staging a test output with `atlas stage` |

@@ -27,6 +27,7 @@ Declares the world configuration a scenario class runs against. All properties a
 | `PlayStyle` | `"creativebuilding"` | Play style for the world. |
 | `Mods` | `[]` | Extra mod paths for this class, appended after the assembly-level ones. |
 | `SaveFile` | `null` | Path to a prebuilt world save (`.vcdbs`), absolute or relative to the test assembly's directory. When set, the class boots against a copy of that save instead of generating a world, and `Seed`/`WorldType`/`PlayStyle` are ignored. See World fixtures below. |
+| `StrictBootDiagnostics` | `false` | Since 0.14.0 (release candidate). If true, the class fails to boot, naming every offending entry, when the engine logged a `Warning`-or-above diagnostic during boot. See [[Boot Diagnostics]]. |
 
 The defaults are deliberately fast and deterministic: superflat worldgen and a fixed seed
 keep boot time low and results reproducible.
@@ -141,11 +142,32 @@ game thread.
 | `Ticks(count)` | Time | `await`; waits for `count` server ticks. |
 | `Until(predicate, timeoutTicks = 600)` | Time | `await`; polls `predicate` once per tick, throws `ScenarioTimeoutException` on timeout. |
 | `EntitySimulationTicks` | Time | Monotonic count of the embedded server's real entity-simulation ticks. See The tick contract below. |
+| `BootDiagnostics` | Query | Since 0.14.0 (release candidate). Every engine log entry at `Warning` level or above since the boot started. See [[Boot Diagnostics]]. |
+| `MeasureTicks(count)` | Time | Since 0.14.0 (release candidate). `await`; runs `count` ticks while measuring game-thread busy time, wall time and allocations. See [[Measuring Server Cost]]. |
 | `JoinPlayer(name)` | Action | `await`; joins a headless test player. See Test players below. |
 | `StatsOf(entity)` | Query | Read-only stats view over any entity. See Test players below. |
 
 Helpers on `BlockPos` (via `BlockPosExtensions`): `Offset(dx, dy, dz)` and `Area(radius)` for
 building positions and areas around a reference point.
+
+## Boot diagnostics
+
+Since 0.14.0 (release candidate), a scenario can assert that a mod booted clean instead of
+relying on `server-main.log`:
+
+```csharp
+[AtlasScenario]
+public Task Mod_Should_LoadWithNoErrors()
+{
+    Assert.DoesNotContain(World.BootDiagnostics, e => e.Level is EnumLogType.Error or EnumLogType.Fatal);
+    return Task.CompletedTask;
+}
+```
+
+`World.BootDiagnostics` keeps growing for as long as the class host is alive, scenario time
+included, so it is not boot-only. `[AtlasWorld(StrictBootDiagnostics = true)]` (see the
+attribute table above) fails the class's boot outright instead. Full reference, including
+what each entry carries: [[Boot Diagnostics]].
 
 ## Time model
 
@@ -161,6 +183,10 @@ back except the server itself.
   the exact number of entity-simulation ticks the server ran, so an entity-tick-frequency
   probe (a counting behavior on a spawned entity, say) can `Assert.Equal(counterDelta,
   probeTicks)` instead of settling for a ratio.
+- `await World.MeasureTicks(count)` (since 0.14.0, release candidate): runs `count` ticks like
+  `Ticks(n)` while measuring the game thread's per-pass busy time, wall time and allocations,
+  for profiling a code path or gating a CI performance baseline. See
+  [[Measuring Server Cost]].
 
 Both `Ticks` and `Until` are **tick-based**, not wall-clock: they only make progress while
 the server is actually ticking. This is different from `TimeoutMs` on `[AtlasScenario]`, which

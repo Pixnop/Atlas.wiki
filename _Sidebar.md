@@ -3,6 +3,8 @@
 - [[Home]]
 - [[Getting Started]]
 - [[Writing Scenarios]]
+- [[Boot Diagnostics]]
+- [[Measuring Server Cost]]
 - [[Client-Side Testing]]
 - [[Mod Staging]]
 - [[CLI]]
