@@ -684,6 +684,10 @@ This replaces the SaveGame side channel earlier versions needed for driving a fi
 through commands: register a command in the fixture mod, return a `TextCommandResult` from its
 handler, and assert on it from the scenario.
 
+A joined `ITestPlayer` has the same member, `ExecuteCommand(command)`, running the command with
+that player as caller instead of the console. See `ITestPlayer` members below and
+[[Client-Side Testing]] for how the two compare.
+
 ## Test players and entity stats
 
 `IWorldSession.JoinPlayer(name)` joins a headless test player into the world: no rendering, no
@@ -743,6 +747,7 @@ public async Task Player_can_receive_and_carry_an_item()
 | `GiveItem(itemOrBlockCode, quantity = 1)` | Action | Resolves an item or block code and places the stack directly into the active hotbar slot. |
 | `TeleportTo(pos)` | Action | Dimension-aware: calls `EntityPlayer.ChangeDimension` first if `pos.dimension` differs from the player's current dimension, since the engine's own `TeleportTo`/`TeleportToDouble` never read a `BlockPos`'s dimension (the same gotcha `SpawnEntity` works around). |
 | `Say(message)` | Action | `await`; sends a chat line the way a real client's chat box does, so a `/command` runs through the server's normal chat path with this player behind it and its reply lands in `Client.ChatLines()`. See [[Client-Side Testing]]. |
+| `ExecuteCommand(command)` | Action | `await`; runs a server command with this player as caller (real role and privileges, position and entity, not the console) and returns a `CommandResult`, skipping the network round trip `Say` takes. See Command results above and [[Client-Side Testing]]. |
 | `Client` | Query | `IClientObservations`: what the server sent this player (block highlights, particles, mod-channel packets, chat lines), decoded as a client would, with no client process. See [[Client-Side Testing]]. |
 
 `IWorldSession.StatsOf(entity)` returns the same `IEntityStats` view for **any** entity, not just

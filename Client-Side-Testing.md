@@ -129,9 +129,23 @@ command with a synthetic console caller and captures its return value, which is 
 for asserting a `CommandResult`; but that caller carries no player, so any reply the handler
 routes through the calling player (`args.Caller.Player.SendMessage`, or the engine's own
 status-message echo, which targets the same) has nowhere to land. `Say` runs the command as the
-joined player actually is, privileges included: the default join role (`suplayer`) carries
-`chat` but no server-admin privileges, so a command gated behind one of those needs
-`player.Player.SetRole(...)` first, the same escape hatch any engine-level setup uses.
+joined player actually is, privileges included.
+
+A joined test player is admin by default, not restricted: it rides the same dummy-socket path
+real singleplayer does, and the engine hands every such connection its highest-privilege role
+(`IsSinglePlayerClient`), independent of the server's own configured default role. A test that
+wants to see a privilege refusal downgrades first, with `player.Player.SetRole("suplayer")` for
+the ordinary survival role (`chat`, no server-admin privileges), then restores it the same way.
+That downgrade does not stick: anything that makes the engine re-fetch this player's data
+(granting, denying or revoking a privilege, a `/player` command, a rejoin) puts it straight back
+on the highest-privilege role, silently undoing it.
+
+`ITestPlayer.ExecuteCommand(command)` is the third way to run a command, and the one that
+combines what the other two give separately: like `Say`, it runs as this player, privileges,
+position and entity included; like `IWorldSession.ExecuteCommand`, it calls the engine's command
+dispatch directly and returns a `CommandResult`, with no network round trip and no 100-tick
+bound. What it does not do is capture a reply the handler sends back through
+`args.Caller.Player.SendMessage`; that still needs `Client`, the same as `Say`.
 
 **The wait guarantee.** `Say` does not return as soon as the bytes are queued. It waits for the
 two hops the send itself does not cover: the engine parses inbound packets on a background
