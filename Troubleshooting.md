@@ -213,7 +213,7 @@ NuGet restores it):
 <PackageReference Include="xunit.assert" Version="2.9.3" ExcludeAssets="compile;runtime" />
 ```
 
-See [[Getting Started]].
+See the CS0103 entry above for why 0.14.1 brings `xunit.assert` in at all.
 
 ## CS0246 "The type or namespace name 'Task' could not be found"
 
