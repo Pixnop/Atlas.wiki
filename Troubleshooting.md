@@ -25,7 +25,7 @@ On CI the directory dies with the runner, so upload it as an artifact when a job
 
 ```
 error NU1108: Cycle detected.
-  Pixnop.Atlas.XUnit -> Pixnop.Atlas.XUnit (>= 0.14.0).
+  Pixnop.Atlas.XUnit -> Pixnop.Atlas.XUnit (>= 0.14.1).
 ```
 
 or the same shape naming `Pixnop.Atlas`, `Pixnop.Atlas.Bridge`, or `xunit` instead, or, from
@@ -41,10 +41,10 @@ error NU1108: Cycle detected.
 alongside this error, not instead of it.
 
 **Root cause**: a project's identity to NuGet is its name. A test project named
-`Pixnop.Atlas.XUnit` (or `Pixnop.Atlas`, or `xunit`, or `Xunit`) collides with the package
-of the same name in its own dependency graph, and restore reads that as a cycle. `dotnet
-new` with no `-n` names the project after the current folder, so a folder called `Xunit` is
-enough on its own to hit this, with no Atlas package involved yet.
+`Pixnop.Atlas.XUnit` (or `Pixnop.Atlas`, `Pixnop.Atlas.Bridge`, or `xunit`, or `Xunit`)
+collides with the package of the same name in its own dependency graph, and restore reads
+that as a cycle. `dotnet new` with no `-n` names the project after the current folder, so
+a folder called `Xunit` is enough on its own to hit this, with no Atlas package involved yet.
 
 **Fix**: rename the project to anything that is not the id of a package it references, for
 example `MyMod.Tests`, or recreate it with `dotnet new xunit -n MyMod.Tests`. See

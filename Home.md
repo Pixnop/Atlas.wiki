@@ -8,10 +8,11 @@ Atlas is generic: any Vintage Story mod is testable, with no dependency on any p
 
 **Current version: v0.14.1**, published on
 [NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). `Pixnop.Atlas.XUnit` now brings
-`xunit.assert` itself, so `Assert` is available with Atlas alone, and a net10.0 project that
-also pulls xUnit v3 fails the build with a clear Atlas error (`ATLAS001`) instead of an ambiguous
-`CS0433`; see [[Getting Started]] and [[Troubleshooting]]. The 0.14.0 release added the rest of
-this paragraph: `World.BootDiagnostics` lists every
+`xunit.assert` itself, so `Assert` is available with Atlas alone, a net10.0 project that also
+pulls xUnit v3 fails the build with a clear Atlas error (`ATLAS001`) instead of an ambiguous
+`CS0433`, and a test project not on net10.0 now fails restore with NU1202 instead of
+installing without Atlas's own packages; see [[Getting Started]] and [[Troubleshooting]]. The
+0.14.0 release added the rest of this paragraph: `World.BootDiagnostics` lists every
 engine warning, error or fatal logged since the boot started, each entry carrying its level,
 source and the asset it names when there is one; `[AtlasWorld(StrictBootDiagnostics = true)]`
 turns a bad boot into a failing test outright, `[AtlasAllowBootDiagnostic]` lets strict mode
@@ -69,6 +70,7 @@ world-fixture authoring, `IWorldSession.PlaceSchematic`, multi-process parallel 
 ```csharp
 using Atlas.Api;
 using Atlas.XUnit;
+using System.Threading.Tasks;
 using Vintagestory.API.MathTools;
 using Xunit;
 

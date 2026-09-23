@@ -43,8 +43,9 @@ it would. Name the project anything except the id of a package it depends on (no
 `Pixnop.Atlas.XUnit`, not `Pixnop.Atlas`, not `xunit`, not `Xunit`). A project's identity to
 NuGet is its name, so a project named after one of its own dependencies makes restore see a
 cycle: it fails with `NU1108: Cycle detected`, for example `Xunit -> xunit (>= 2.9.3)`.
-`dotnet add package` also prints that a ProjectReference with the same name already exists,
-alongside this error, not instead of it. See [[Troubleshooting]].
+`dotnet add package` can also print that a ProjectReference with the same name already
+exists, alongside this error, not instead of it, when the project is named after the
+package being added. See [[Troubleshooting]].
 
 Add the `VintagestoryAPI` reference by hand (`dotnet add package` cannot add a raw
 `<Reference>`); game types like `BlockPos` appear directly in `IWorldSession` method
@@ -105,7 +106,7 @@ using Xunit;
 
 // Optional until you have a mod to stage; a path that does not resolve fails the boot.
 // Resolved relative to the test assembly's OUTPUT directory, not the source tree: see
-// [[Mod Staging]].
+// https://github.com/Pixnop/Atlas/wiki/Mod-Staging.
 // [assembly: AtlasMods("relative/path/to/your/mod")]
 ```
 
