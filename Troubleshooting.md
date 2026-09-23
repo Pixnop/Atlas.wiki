@@ -37,8 +37,8 @@ error NU1108: Cycle detected.
   Xunit -> xunit (>= 2.9.3).
 ```
 
-`dotnet add package` can refuse outright instead, with "A ProjectReference with the same
-name already exists".
+`dotnet add package` can also print "A ProjectReference with the same name already exists"
+alongside this error, not instead of it.
 
 **Root cause**: a project's identity to NuGet is its name. A test project named
 `Pixnop.Atlas.XUnit` (or `Pixnop.Atlas`, or `xunit`, or `Xunit`) collides with the package
@@ -105,7 +105,7 @@ pins still in the project:
 
 ```
 warn : NU1608: Detected package version outside of dependency constraint: xunit.core 2.5.3 requires xunit.extensibility.execution (= 2.5.3) but version xunit.extensibility.execution 2.9.3 was resolved.
-error : NU1107: Version conflict detected for xunit.extensibility.core. Install/reference xunit.extensibility.core 2.9.3 directly to project ... to resolve this issue.
+error: NU1107: Version conflict detected for xunit.extensibility.core. Install/reference xunit.extensibility.core 2.9.3 directly to project ... to resolve this issue.
 ```
 
 **Root cause**: the project's `xunit` package predates 2.9.3, which an older SDK's `dotnet
@@ -117,7 +117,8 @@ current versions (`xunit` 2.9.3 or newer). See [[Getting Started]].
 
 ## CS0433 ambiguous FactAttribute, or ATLAS001 (xUnit v3 is not supported)
 
-**Symptom**, on a project built against the `xunit3` template or the `xunit.v3.*` packages:
+**Symptom**, on a project built against the `xunit3` template or the `xunit.v3.*` packages,
+once that project targets `net10.0`:
 
 ```
 error CS0433: The type 'FactAttribute' exists in both 'xunit.core, Version=2.9.3.0, ...' and 'xunit.v3.core, Version=4.0.1.0, ...'
@@ -127,6 +128,11 @@ From 0.14.1, the same setup instead fails the build with `ATLAS001`, an Atlas-ow
 stating plainly that Atlas runs on xUnit v2 and the project is pulling xUnit v3, in place
 of the ambiguity above. 0.14.0 and earlier only ever produce the `CS0433`.
 
+The `xunit3` template defaults to `net8.0`, not `net10.0`. On that default framework,
+adding `Pixnop.Atlas.XUnit` hits one of the errors above instead: the NU1202 entry on
+0.14.1 and later, or the CS0246 "'Atlas' could not be found" entry on 0.14.0 and earlier.
+`CS0433` or `ATLAS001` only shows up once the project targets `net10.0`.
+
 **Root cause**: `Pixnop.Atlas.XUnit` is built on xUnit v2 extensibility
 (`xunit.extensibility.execution` 2.9.x) and cannot run on xUnit v3's runtime. A project
 that also references `xunit.v3.core` (directly, or through the `dotnet new xunit3`
@@ -134,8 +140,10 @@ template) ends up with both `FactAttribute` definitions in scope.
 
 **Fix**: use the stock `dotnet new xunit` template (xUnit v2), not `xunit3`. If you already
 ran `dotnet new xunit3` and want to convert the project in place rather than start over,
-swap the `xunit.v3.*` packages for `xunit`, `xunit.runner.visualstudio` and
-`Microsoft.NET.Test.Sdk`, then also check `global.json`: the template writes `"test": {
+first set `<TargetFramework>` to `net10.0`: the `xunit3` template defaults to `net8.0`, and
+`Pixnop.Atlas.XUnit` only installs on `net10.0` (see the NU1202 and CS0246 entries above).
+Then swap the `xunit.v3.*` packages for `xunit`, `xunit.runner.visualstudio` and
+`Microsoft.NET.Test.Sdk`, and also check `global.json`: the template writes `"test": {
 "runner": "Microsoft.Testing.Platform" }` to it, and with that entry present `dotnet test`
 on a v2 project fails with "global.json defines test runner to be
 Microsoft.Testing.Platform. All projects must use that test runner." even after the csproj
@@ -156,13 +164,16 @@ run there once the code compiles.
   `xunit.extensibility.execution` only, not `xunit.assert`, so `Assert` is not in scope
   unless the project also references the `xunit` package directly.
 - `Pixnop.Atlas.XUnit` was added to the mod's own project file instead of a separate test
-  project. The mod project has no xUnit test SDK at all, so `Assert` and the rest of xUnit
-  are unavailable there regardless of version.
+  project. On 0.14.0 and earlier, the mod project has no xUnit test SDK at all, so `Assert`
+  fails to compile.
 
 **Fix**: for the first case, add `<PackageReference Include="xunit" ... />` to the project,
 or upgrade to `Pixnop.Atlas.XUnit` 0.14.1 or later, which brings `xunit.assert` itself. For
 the second, move `Pixnop.Atlas.XUnit` to its own test project as in [[Getting Started]]; it
-never goes in the mod project.
+never goes in the mod project. On 0.14.1 or later, the same mistake compiles instead of
+failing: the package brings `xunit.assert` itself, so `Assert` resolves in the mod project
+too, and `dotnet test` exits 0 having run nothing, since there is no separate test project
+for it to discover.
 
 ## CS0246 "The type or namespace name 'Task' could not be found"
 

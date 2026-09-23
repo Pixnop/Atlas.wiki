@@ -15,8 +15,9 @@
 ## 1. Create the test project
 
 Atlas goes in its own test project, next to your mod, never added to the mod's own project
-file: the mod project has no xUnit test SDK, so `Assert` fails to compile there and `dotnet
-test` finds nothing to run. Atlas runs on xUnit v2, 2.9.3 or newer. Start from the stock
+file: the mod project has no test SDK or runner, so `dotnet test` finds nothing to run there
+(silently on 0.14.1, which also compiles `Assert`; 0.14.0 and earlier fail to compile with
+`CS0103` on `Assert` instead). Atlas runs on xUnit v2, 2.9.3 or newer. Start from the stock
 template, not xUnit v3 (the `xunit3` template, the `xunit.v3.*` packages): v3 is not
 supported, see [[Troubleshooting]]. A test project scaffolded by an older SDK template can
 still pin `xunit` below 2.9.3, which fails restore with `NU1107` once Atlas is added; update
