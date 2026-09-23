@@ -19,8 +19,8 @@ method or line (see [[Measuring Server Cost]]). Two fixes ship alongside: a clas
 boot threw is now disposed before the exception reaches the caller instead of leaving the next
 class to boot while it is still tearing down, and `JoinPlayer` no longer fails intermittently
 with "Collection was modified" in its inventory wait. Validated by two real consumer projects
-with no regression: Nimbus's full suite (30 scenarios) on all three release candidates, with
-strict boot diagnostics exercised against its own mod, and StratumParity's 20 scenarios on
+with no regression: one project's full suite (30 scenarios) on all three release candidates,
+with strict boot diagnostics exercised against its own mod, and the other's 20 scenarios on
 vanilla and Stratum on rc.1 and rc.2. 0.13.0 adds no API and carries one
 breaking change: `atlas fixture` and worker mode need a scenario assembly rebuilt against this
 release, because the CLI now calls `Atlas.XUnit` by compiled signature instead of by member
