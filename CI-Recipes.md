@@ -208,7 +208,7 @@ jobs:
   and is not something CI needs to work around. It is an engine bug, tracked upstream as
   [VintageStory-Issues#9798](https://github.com/anegostudios/VintageStory-Issues/issues/9798).
   See [[Troubleshooting]].
-- **Performance baselines** (since 0.14.0, release candidate): `World.MeasureTicks(count)` can
+- **Performance baselines** (since 0.14.0): `World.MeasureTicks(count)` can
   back a CI performance gate the way a benchmark-baseline JSON plus a CI job does in other
   harnesses. Keep a small baselines file (expected p95 busy time per pass, plus a tolerance),
   have a scenario call `MeasureTicks` over a representative window and write its

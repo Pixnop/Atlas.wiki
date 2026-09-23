@@ -1,6 +1,6 @@
 # Measuring Server Cost
 
-Since 0.14.0 (release candidate), `World.MeasureTicks(count)` runs `count` ticks, the same
+Since 0.14.0, `World.MeasureTicks(count)` runs `count` ticks, the same
 wait `Ticks(n)` uses, while watching what the game thread did across them. It answers a
 recurring field request: a mod author profiling their own code paths through a live Atlas
 host, as a supported, documented feature rather than an unsupported side effect.

@@ -25,9 +25,10 @@ Declares the world configuration a scenario class runs against. All properties a
 | `Seed` | `424242` | World seed. Identical seeds produce identical worlds. |
 | `WorldType` | `"superflat"` | Type of world to create. |
 | `PlayStyle` | `"creativebuilding"` | Play style for the world. |
-| `Mods` | `[]` | Extra mod paths for this class, appended after the assembly-level ones. |
+| `Mods` | `[]` | Extra mod paths for this class, appended after the assembly-level ones (the only ones staged when `ExcludeAssemblyMods` is true). |
 | `SaveFile` | `null` | Path to a prebuilt world save (`.vcdbs`), absolute or relative to the test assembly's directory. When set, the class boots against a copy of that save instead of generating a world, and `Seed`/`WorldType`/`PlayStyle` are ignored. See World fixtures below. |
-| `StrictBootDiagnostics` | `false` | Since 0.14.0 (release candidate). If true, the class fails to boot, naming every offending entry, when the engine logged a `Warning`-or-above diagnostic during boot. See [[Boot Diagnostics]]. |
+| `StrictBootDiagnostics` | `false` | Since 0.14.0. If true, the class fails to boot, naming every offending entry, when the engine logged a `Warning`-or-above diagnostic during boot. See [[Boot Diagnostics]]. |
+| `ExcludeAssemblyMods` | `false` | Since 0.14.0. If true, the class boots without the assembly-wide mod set (`[assembly: AtlasMods]` and MSBuild `AtlasMod` references); only its own `Mods` are staged. See [[Boot Diagnostics]]. |
 
 The defaults are deliberately fast and deterministic: superflat worldgen and a fixed seed
 keep boot time low and results reproducible.
@@ -142,8 +143,8 @@ game thread.
 | `Ticks(count)` | Time | `await`; waits for `count` server ticks. |
 | `Until(predicate, timeoutTicks = 600)` | Time | `await`; polls `predicate` once per tick, throws `ScenarioTimeoutException` on timeout. |
 | `EntitySimulationTicks` | Time | Monotonic count of the embedded server's real entity-simulation ticks. See The tick contract below. |
-| `BootDiagnostics` | Query | Since 0.14.0 (release candidate). Every engine log entry at `Warning` level or above since the boot started. See [[Boot Diagnostics]]. |
-| `MeasureTicks(count)` | Time | Since 0.14.0 (release candidate). `await`; runs `count` ticks while measuring game-thread busy time, wall time and allocations. See [[Measuring Server Cost]]. |
+| `BootDiagnostics` | Query | Since 0.14.0. Every engine log entry at `Warning` level or above since the boot started. See [[Boot Diagnostics]]. |
+| `MeasureTicks(count)` | Time | Since 0.14.0. `await`; runs `count` ticks while measuring game-thread busy time, wall time and allocations. See [[Measuring Server Cost]]. |
 | `JoinPlayer(name)` | Action | `await`; joins a headless test player. See Test players below. |
 | `StatsOf(entity)` | Query | Read-only stats view over any entity. See Test players below. |
 
@@ -152,7 +153,7 @@ building positions and areas around a reference point.
 
 ## Boot diagnostics
 
-Since 0.14.0 (release candidate), a scenario can assert that a mod booted clean instead of
+Since 0.14.0, a scenario can assert that a mod booted clean instead of
 relying on `server-main.log`:
 
 ```csharp
@@ -183,7 +184,7 @@ back except the server itself.
   the exact number of entity-simulation ticks the server ran, so an entity-tick-frequency
   probe (a counting behavior on a spawned entity, say) can `Assert.Equal(counterDelta,
   probeTicks)` instead of settling for a ratio.
-- `await World.MeasureTicks(count)` (since 0.14.0, release candidate): runs `count` ticks like
+- `await World.MeasureTicks(count)` (since 0.14.0): runs `count` ticks like
   `Ticks(n)` while measuring the game thread's per-pass busy time, wall time and allocations,
   for profiling a code path or gating a CI performance baseline. See
   [[Measuring Server Cost]].

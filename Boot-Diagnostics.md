@@ -1,6 +1,6 @@
 # Boot Diagnostics
 
-Since 0.14.0 (release candidate). Vintage Story's own asset loader already checks a mod's
+Since 0.14.0. Vintage Story's own asset loader already checks a mod's
 assets at boot (JSON syntax, property types, recipe ingredients resolving to a real item) and
 logs when one is wrong; normally that only reaches `server-main.log`. Atlas records it
 instead, so "does my mod boot clean" is something a scenario can assert directly:
@@ -24,8 +24,9 @@ load rather than a problem with any mod. Each entry has:
 | Member | Meaning |
 |---|---|
 | `Level` | `EnumLogType.Warning`, `.Error` or `.Fatal`. Nothing below `Warning` is kept. |
-| `Source` | `"engine"` for the engine's own central logger, or a mod's id when the entry came through that mod's own `Mod.Logger`. |
-| `Message` | The formatted text (format arguments substituted), with the `"[modid] "` prefix stripped and no timestamp or level, so it is close to but not exactly the `server-main.log` line. |
+| `Source` | The mod that produced the entry, or `"unknown"`. A mod is named only when the entry came through that mod's own `Mod.Logger`, which Atlas subscribes to from the start of the boot; anything else (a mod writing through `api.Logger`, the engine's asset and recipe checks) reads `"unknown"`. The one exception is the engine's own error about a mod container while the mod list is still being built: it is attributed by the name it logs only when that name matches a mod that ended up loaded, so a dll whose `ModInfo` never parses stays `"unknown"`. |
+| `SourceHint` | The `"[name] "` prefix the message started with, kept when `Source` is `"unknown"`; `null` when there was no prefix or once `Source` is verified. A clue for a human, not a trust signal. `AtlasBootDiagnosticsException` prints such an entry's source as `unknown, hint <name>`. |
+| `Message` | The formatted text (format arguments substituted), with a leading `"[name] "` prefix stripped whenever there was one and no timestamp or level, so it is close to but not exactly the `server-main.log` line. |
 | `AssetPath` | The asset the message appears to be about (e.g. `"mymod:blocktypes/broken.json"` or `"mymod:brokenblock"`), when the message names one; `null` otherwise. Best effort: a message naming more than one asset (a recipe naming both its output and its missing ingredient) only gets the first one, so lean on `Message` for the full text when `AssetPath` alone is not enough. |
 
 ## Failing the boot outright
@@ -45,6 +46,49 @@ This throws `AtlasBootDiagnosticsException` at boot, before any scenario in the 
 the engine logged anything at `Warning` level or above between the start of the boot and the
 world becoming ready (the engine's tick-overload warning excepted, see above). Off by default,
 so an existing class's boot behavior does not change until it opts in.
+
+## Allowing a deliberate warning
+
+A mod that warns on purpose (boots unconfigured with defaults, say) can still turn strict mode
+on for its class: declare what to ignore instead of turning the whole check off.
+
+```csharp
+[AtlasWorld(StrictBootDiagnostics = true)]
+[AtlasAllowBootDiagnostic("boots unconfigured, using defaults", Level = "Warning", Source = "mymod")]
+public class MyModScenarios : AtlasScenarioBase
+{
+}
+```
+
+`MessagePattern` (the one required, positional argument) is a regular expression matched
+against `Message`; `Level` (`"Warning"`, `"Error"` or `"Fatal"`, in any case) and `Source`
+narrow it further and default to "any" when left out. Stackable
+(`[AtlasAllowBootDiagnostic(...)]` more than once, at either the class or the assembly level;
+both apply, and an assembly-wide allowance is never lost at the class level) and additive only:
+it never hides anything from `World.BootDiagnostics`, only from the strict check.
+
+A `Level` that is anything else fails the class's boot with an `AtlasSetupException` naming the
+attribute, the value, the class or assembly it is declared on, and the three accepted names.
+Rules are only checked on a class with `StrictBootDiagnostics = true`, so a typo on a class
+without strict mode shows up the first time strict mode is turned on.
+
+## Booting without the assembly's mods
+
+A test assembly that declares `[assembly: AtlasMods("path/to/MyMod")]` stages that mod for
+every scenario class in the assembly. One class can opt out and boot a vanilla baseline
+instead, useful for telling "is this warning from my mod, or does a clean engine already log
+it" apart:
+
+```csharp
+[AtlasWorld(ExcludeAssemblyMods = true)]
+public class VanillaBaselineScenarios : AtlasScenarioBase
+{
+    // boots with no mods at all, even though the assembly declares MyMod
+}
+```
+
+Add `Mods = [...]` on the same attribute to boot a specific, narrower set instead of nothing:
+only the assembly-wide set is excluded, never the class's own.
 
 See [[Writing Scenarios]] for the full `[AtlasWorld]` attribute reference and the
 `IWorldSession` surface table.

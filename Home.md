@@ -6,8 +6,22 @@ lets you write deterministic scenarios in plain C# with xUnit.
 
 Atlas is generic: any Vintage Story mod is testable, with no dependency on any particular mod.
 
-**Current version: v0.13.0**, published on
-[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). 0.13.0 adds no API and carries one
+**Current version: v0.14.0**, published on
+[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). `World.BootDiagnostics` lists every
+engine warning, error or fatal logged since the boot started, each entry carrying its level,
+source and the asset it names when there is one; `[AtlasWorld(StrictBootDiagnostics = true)]`
+turns a bad boot into a failing test outright, `[AtlasAllowBootDiagnostic]` lets strict mode
+ignore one deliberate entry instead of being all-or-nothing, and `ExcludeAssemblyMods` boots a
+class without the assembly-wide mod set, for a vanilla baseline or a narrower set (see
+[[Boot Diagnostics]]). `World.MeasureTicks(count)` profiles a window of ticks: busy time, wall
+time and allocated bytes, honestly documented as unable to attribute cost to a specific mod,
+method or line (see [[Measuring Server Cost]]). Two fixes ship alongside: a class host whose
+boot threw is now disposed before the exception reaches the caller instead of leaving the next
+class to boot while it is still tearing down, and `JoinPlayer` no longer fails intermittently
+with "Collection was modified" in its inventory wait. Validated by two real consumer projects
+with no regression: Nimbus's full suite (30 scenarios) on all three release candidates, with
+strict boot diagnostics exercised against its own mod, and StratumParity's 20 scenarios on
+vanilla and Stratum on rc.1 and rc.2. 0.13.0 adds no API and carries one
 breaking change: `atlas fixture` and worker mode need a scenario assembly rebuilt against this
 release, because the CLI now calls `Atlas.XUnit` by compiled signature instead of by member
 name, and a mismatch exits 2 with one line naming both versions in place of the three different
@@ -75,7 +89,7 @@ Run it with `dotnet test`. No client, no window, no manual server setup.
 |---|---|
 | [[Getting Started]] | Requirements, quickstart, first scenario, run |
 | [[Writing Scenarios]] | Attribute reference, parameterized scenarios (`[AtlasTheory]`), time model, the world-isolation trilogy (fresh, rollback, restart), world fixtures and schematics, data file seeding, dimensions, test players, command results, the `Api` escape hatch |
-| [[Boot Diagnostics]] | Reading `World.BootDiagnostics`, failing a class's boot outright with `StrictBootDiagnostics` |
+| [[Boot Diagnostics]] | Reading `World.BootDiagnostics`, failing a class's boot outright with `StrictBootDiagnostics`, allowing a deliberate entry, booting without the assembly's mods |
 | [[Measuring Server Cost]] | Profiling a scenario's server-side cost with `MeasureTicks`, what it can and cannot see, wiring a CI performance-baseline gate |
 | [[Client-Side Testing]] | Asserting what the server sends a test player (highlights, particles, mod-channel packets, chat) with no client process, `Say` and its wait guarantee, what a mod must expose, where the headless-client work stands |
 | [[Mod Staging]] | Folder/zip/dll staging, `AtlasMods`, the MSBuild `AtlasMod` sugar |
