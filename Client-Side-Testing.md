@@ -48,7 +48,8 @@ previous read, then answers.
 | `Highlights(int slot)` | `IReadOnlyList<HighlightedBlock>` | The slot's **current state**: the positions and colors of the last `HighlightBlocks` packet the server sent for that slot, in the order it sent them. The client replaces a slot's highlight on every packet and drops it when the packet carries no positions, so "latest packet wins, empty clears" is exactly what a client shows. Empty when nothing was ever sent for the slot. |
 | `Particles()` | `IReadOnlyList<SpawnedParticles>` | A **history**: every particle spawn the server sent to the player since the last clear, oldest first. |
 | `Packets<T>(string channel)` | `IReadOnlyList<T>` | Every message of type `T` the server sent on the mod network channel `channel`, oldest first, deserialized with the same protobuf serializer the engine uses for channel messages. Channel and message ids are resolved through the server's own channel registry. Throws `ArgumentException` naming what the mod's server side must register when the channel or the type is unknown. |
-| `ChatLines()` | `IReadOnlyList<string>` | Every chat line the server sent to the player (`SendMessage`, group broadcasts, join announcements, command replies), oldest first, as the raw message text. |
+| `Chat()` | `IReadOnlyList<ReceivedChatLine>` | Every chat line the server sent to the player (`SendMessage`, group broadcasts, join announcements, command replies), oldest first, with its chat type and group id. |
+| `ChatLines()` | `IReadOnlyList<string>` | A projection of `Chat()` onto just the message text, same order, same clearing semantics. |
 | `Clear()` | `void` | Forgets everything captured so far, undecoded packets included; the next reads only reflect what the server sends from now on. |
 
 Only the TCP stream is captured: messages sent over a UDP mod channel (`RegisterUdpChannel`)
@@ -74,6 +75,22 @@ color; the provider's own `Pos`, `Quantity` and `GetVelocity` randomize within t
 every call, which is why the anchors are lifted instead. Other providers get their own `Pos`,
 `GetVelocity` and `Quantity` read once at decode, and `Color = 0`, because block, item and
 advanced providers resolve their color from client-side textures no server-side decode can know.
+
+`ReceivedChatLine(string Message, EnumChatType Type, int GroupId)`: one chat line, decoded the
+same way a client's `HandleChatLine` does. `Type` is the engine's own `EnumChatType`
+(`OwnMessage`, `OthersMessage`, `Notification`, `JoinLeave` for a join or leave announcement, and
+so on), read straight off the packet, so a scenario can filter a join announcement out of a
+mod's own chat traffic without guessing at message text:
+
+```csharp
+ITestPlayer first = await World.JoinPlayer("Tester");
+await World.JoinPlayer("SecondPlayer");
+
+Assert.Contains(first.Client.Chat(), line => line.Type == EnumChatType.JoinLeave);
+```
+
+`GroupId` is the chat group the line was sent to (`GlobalConstants.GeneralChatGroup` for a
+broadcast to everyone, a player group's own id for a group message).
 
 ### `Color` versus `Rgba`
 
