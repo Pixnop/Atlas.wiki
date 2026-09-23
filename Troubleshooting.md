@@ -44,14 +44,12 @@ example `MyMod.Tests`. See [[Getting Started]].
 **Symptom**:
 
 ```
-error MSB4006: There is a circular dependency in the target dependency graph involving
-target "_GenerateRestoreProjectPathWalk".
+error MSB4006: There is a circular dependency in the target dependency graph involving target "_GenerateRestoreProjectPathWalk".
 ```
 
 **Root cause**: the mod project and the test project hold a `ProjectReference` to each
 other. This is an MSBuild target-graph cycle, not the NuGet package cycle above, but it
-reads the same way and is hit the same way: by wiring the mod and its tests together in
-both directions.
+reads the same way to a newcomer.
 
 **Fix**: the reference goes one way only, test project to mod project. Remove the
 `ProjectReference` back from the mod to the tests. See [[Mod Staging]].
@@ -61,8 +59,7 @@ both directions.
 **Symptom**, on a project built against the `xunit3` template or the `xunit.v3.*` packages:
 
 ```
-error CS0433: The type 'FactAttribute' exists in both 'xunit.core, Version=2.9.3.0, ...'
-and 'xunit.v3.core, Version=4.0.1.0, ...'
+error CS0433: The type 'FactAttribute' exists in both 'xunit.core, Version=2.9.3.0, ...' and 'xunit.v3.core, Version=4.0.1.0, ...'
 ```
 
 From 0.14.1, the same setup instead fails the build with `ATLAS001`, an Atlas-owned error
@@ -74,8 +71,15 @@ of the ambiguity above. 0.14.0 and earlier only ever produce the `CS0433`.
 that also references `xunit.v3.core` (directly, or through the `dotnet new xunit3`
 template) ends up with both `FactAttribute` definitions in scope.
 
-**Fix**: use the stock `dotnet new xunit` template (xUnit v2), not `xunit3`. See
-[[Getting Started]].
+**Fix**: use the stock `dotnet new xunit` template (xUnit v2), not `xunit3`. Starting a
+fresh project this way is simpler than converting a `xunit3` one in place: the v3 scaffold
+leaves `<OutputType>Exe</OutputType>` behind, which fails a v2 build with `CS5001` (no
+static `Main`) once the v3 packages are removed. If you already ran `dotnet new xunit3`,
+also check `global.json`: the template writes `"test": { "runner":
+"Microsoft.Testing.Platform" }` to it, and with that entry present `dotnet test` on a v2
+project fails with "global.json defines the test runner as Microsoft.Testing.Platform"
+even after the csproj is fixed. Delete that `test` entry from `global.json` (or delete the
+file if it holds nothing else). See [[Getting Started]].
 
 ## CS0103 "The name 'Assert' does not exist in the current context"
 

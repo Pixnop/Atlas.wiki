@@ -26,7 +26,8 @@ dotnet add package Pixnop.Atlas.XUnit
 Name the project anything except the id of a package it depends on (not `Pixnop.Atlas.XUnit`,
 not `Pixnop.Atlas`, not `xunit`). A project's identity to NuGet is its name, so a project
 named after one of its own dependencies makes restore see a cycle: it fails with `NU1108:
-Cycle detected`, and `dotnet add package` refuses outright. See [[Troubleshooting]].
+Cycle detected`, and `dotnet add package` can refuse outright instead. See
+[[Troubleshooting]].
 
 Add the `VintagestoryAPI` reference by hand (`dotnet add package` cannot add a raw
 `<Reference>`); game types like `BlockPos` appear directly in `IWorldSession` method
@@ -55,15 +56,13 @@ fails at test run time instead, with a confusing `MissingMethodException`. See
 <details>
 <summary>Building from source instead</summary>
 
-The manual `<Import>` path applies only to consumers building Atlas from source (a
-`ProjectReference` to `Atlas.XUnit.csproj` rather than a `PackageReference`), where the
-`buildTransitive` packaging step never runs:
+The manual `<Import>` path applies only to consumers building Atlas from source, where the
+`buildTransitive` packaging step never runs. Replace the `Pixnop.Atlas.XUnit`
+`PackageReference` added above with a `ProjectReference` to `Atlas.XUnit.csproj`, and add
+the `Import` by hand:
 
 ```xml
 <ItemGroup>
-  <Reference Include="VintagestoryAPI">
-    <HintPath>$(VINTAGE_STORY)\VintagestoryAPI.dll</HintPath>
-  </Reference>
   <ProjectReference Include="path/to/Atlas.XUnit/Atlas.XUnit.csproj" />
 </ItemGroup>
 
