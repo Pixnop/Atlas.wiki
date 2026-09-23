@@ -37,7 +37,7 @@ changes. If your mod-under-test is a project in the same solution, tag the `Proj
 instead:
 
 ```xml
-<ProjectReference Include="..\MyMod\MyMod.csproj">
+<ProjectReference Include="../MyMod/MyMod.csproj">
   <AtlasMod>true</AtlasMod>
 </ProjectReference>
 ```

@@ -10,7 +10,8 @@ Atlas is generic: any Vintage Story mod is testable, with no dependency on any p
 [NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). `Pixnop.Atlas.XUnit` now brings
 `xunit.assert` itself, so `Assert` is available with Atlas alone, and a project that also
 pulls xUnit v3 fails the build with a clear Atlas error (`ATLAS001`) instead of an ambiguous
-`CS0433`; see [[Getting Started]] and [[Troubleshooting]]. `World.BootDiagnostics` lists every
+`CS0433`; see [[Getting Started]] and [[Troubleshooting]]. The 0.14.0 release added the rest of
+this paragraph: `World.BootDiagnostics` lists every
 engine warning, error or fatal logged since the boot started, each entry carrying its level,
 source and the asset it names when there is one; `[AtlasWorld(StrictBootDiagnostics = true)]`
 turns a bad boot into a failing test outright, `[AtlasAllowBootDiagnostic]` lets strict mode

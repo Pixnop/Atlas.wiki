@@ -77,9 +77,10 @@ leaves `<OutputType>Exe</OutputType>` behind, which fails a v2 build with `CS500
 static `Main`) once the v3 packages are removed. If you already ran `dotnet new xunit3`,
 also check `global.json`: the template writes `"test": { "runner":
 "Microsoft.Testing.Platform" }` to it, and with that entry present `dotnet test` on a v2
-project fails with "global.json defines the test runner as Microsoft.Testing.Platform"
-even after the csproj is fixed. Delete that `test` entry from `global.json` (or delete the
-file if it holds nothing else). See [[Getting Started]].
+project fails with "global.json defines test runner to be Microsoft.Testing.Platform. All
+projects must use that test runner." even after the csproj is fixed. Delete that `test`
+entry from `global.json` (or delete the file if it holds nothing else). See
+[[Getting Started]].
 
 ## CS0103 "The name 'Assert' does not exist in the current context"
 

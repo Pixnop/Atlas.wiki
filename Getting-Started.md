@@ -70,6 +70,9 @@ the `Import` by hand:
 <Import Project="path/to/build/Atlas.E2E.targets" />
 ```
 
+See [CONTRIBUTING.md#testing-against-a-source-build](https://github.com/Pixnop/Atlas/blob/main/CONTRIBUTING.md#testing-against-a-source-build)
+in the main repository for the up to date steps.
+
 </details>
 
 ## 2. Declare assembly-level settings
