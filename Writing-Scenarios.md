@@ -245,8 +245,10 @@ instrumented live runs) is written up in
   source order, and runners differ: plain `dotnet test`, an IDE test explorer and `atlas run`
   can each pick a different one. Never write a scenario that depends on an earlier scenario of
   the same class having run, and read the ordering notes under `RollbackWorld` and
-  `RestartWorld` below before mixing isolation modes in one class. Whether Atlas should offer
-  ordering of its own is [issue #67](https://github.com/Pixnop/Atlas/issues/67).
+  `RestartWorld` below before mixing isolation modes in one class. Atlas ships no first-class
+  ordering of its own for this (ADR 0010, `docs/adr/0010-scenario-ordering.md`): a class that
+  needs a strict sequence writes its own `ITestCaseOrderer`, the same way Atlas's own suites
+  do internally.
 
 ### The isolation trilogy
 
@@ -318,8 +320,8 @@ scenario of the class `RollbackWorld = true`, so whichever one runs first captur
 freshly booted world and the others are restored to it, or split the shared-world scenarios
 into their own class. Imposing an order with xUnit's own `[TestCaseOrderer]` also works, at
 the author's risk: it makes the baseline depend on an order Atlas neither sets nor checks.
-Whether Atlas should offer ordering of its own is
-[issue #67](https://github.com/Pixnop/Atlas/issues/67).
+ADR 0010 (`docs/adr/0010-scenario-ordering.md`) covers the tradeoff in full and closes it at
+this: no first-class ordering ships, since no consumer has needed one.
 
 **Fail closed, visibly.** If capture or restore fails for any reason (including engine
 internals drifting in a future game version), Atlas falls back to the full host recycle:

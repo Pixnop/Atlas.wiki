@@ -178,6 +178,43 @@ resolves in the mod project too, and `dotnet test` exits 0 having run nothing, s
 is no separate test project for it to discover. On a `net8.0` mod (Vintage Story 1.21), it
 fails restore with `NU1202` instead; see the NU1202 entry above.
 
+## CS0121 ambiguous Assert overloads, CS0436 type conflicts (xunit.assert.source projects)
+
+**Symptom**, on a project that references the source-only `xunit.assert.source` package
+instead of the compiled `xunit.assert`, once it also references `Pixnop.Atlas.XUnit` 0.14.1
+or later:
+
+```
+error CS0121: The call is ambiguous between the following methods or properties: 'Xunit.Sdk.CollectionTrackerExtensions.AsTracker<T>(System.Collections.Generic.IEnumerable<T>)' and 'Xunit.Sdk.CollectionTrackerExtensions.AsTracker<T>(System.Collections.Generic.IEnumerable<T>?)'
+warning CS0436: The type 'ArgumentFormatter' in '...\xunit.assert.source\2.9.3\contentFiles\cs\netstandard1.1\Asserts\Sdk\ArgumentFormatter.cs' conflicts with the imported type 'ArgumentFormatter' in 'xunit.assert, Version=2.9.3.0, Culture=neutral, PublicKeyToken=8d05b1bb7a6fdb6c'. Using the type defined in '...\ArgumentFormatter.cs'.
+```
+
+The warning appears for every `Assert` helper type the two packages both define, dozens of
+them on a real project; the error only for the handful of overloads a nullable and a
+non-nullable parameter both match.
+
+**Root cause**: `xunit.assert.source` is xUnit's source-only Assert package: instead of
+referencing a compiled `xunit.assert.dll`, it ships its `Assert` implementation as
+`contentFiles`, compiled straight into the consuming project's own assembly. From 0.14.1,
+`Pixnop.Atlas.XUnit` itself depends on the compiled `xunit.assert` (see the CS0103 entry
+above, which is what made `Assert` resolve without the consumer adding anything). A project
+that already used `xunit.assert.source` now gets both: its own compiled copy of `Assert` and
+its helper types, and the compiled package's copy flowing in transitively through Atlas. The
+compiler resolves each type to the one compiled from source (CS0436 says so directly), but a
+few overloads that only differ by nullability become truly ambiguous between the two copies,
+which is the CS0121.
+
+**Fix**: keep the source package, and stop the compiled one from also flowing in by excluding
+its build-relevant assets on a direct reference to it (Atlas's own dependency stays, since
+`ExcludeAssets` here only changes what the *project* consumes from the package, not whether
+NuGet restores it):
+
+```xml
+<PackageReference Include="xunit.assert" Version="2.9.3" ExcludeAssets="compile;runtime" />
+```
+
+See [[Getting Started]].
+
 ## CS0246 "The type or namespace name 'Task' could not be found"
 
 **Symptom**: a scenario method returning `Task` or `async Task` fails to compile with

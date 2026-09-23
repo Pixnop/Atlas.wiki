@@ -30,6 +30,14 @@ the mod).
 If a path does not resolve to an existing folder, `.zip`, or `.dll`, `ModStager.Stage` throws
 `AtlasSetupException` naming every missing path. See [[Troubleshooting]].
 
+Only your mod itself goes in `AtlasMods`, never a dependency dll (a shared library your mod
+references but that carries no `ModSystem` of its own): listed as its own entry, the game's
+mod loader logs it as a code mod with nothing to load and, under
+`[AtlasWorld(StrictBootDiagnostics = true)]`, that fails the boot. Stage the dependency next
+to the mod dll instead (copy it into the same folder as the mod's own `.dll`, the way a
+normal build output would), where the loader picks it up as a plain assembly rather than
+scanning it as a mod in its own right.
+
 ## The MSBuild sugar: ProjectReference + AtlasMod=true
 
 Hand-writing a relative path gets fragile as soon as build configuration or output layout
