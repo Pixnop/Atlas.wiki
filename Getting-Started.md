@@ -14,43 +14,43 @@
 
 ## 1. Create the test project
 
-```xml
-<Project Sdk="Microsoft.NET.Sdk">
+Atlas runs on xUnit v2. Start from the stock template, not xUnit v3 (the `xunit3` template,
+the `xunit.v3.*` packages): v3 is not supported, see [[Troubleshooting]].
 
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <IsPackable>false</IsPackable>
-  </PropertyGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
-    <PackageReference Include="xunit" Version="2.9.*" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
-    <PackageReference Include="Pixnop.Atlas.XUnit" Version="0.13.0" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <!-- VintagestoryAPI is needed to compile game types (BlockPos and friends) that appear
-         directly in IWorldSession method signatures used in your scenario bodies. -->
-    <Reference Include="VintagestoryAPI">
-      <HintPath>$(VINTAGE_STORY)\VintagestoryAPI.dll</HintPath>
-    </Reference>
-  </ItemGroup>
-
-</Project>
+```sh
+dotnet new xunit -n MyMod.Tests
+cd MyMod.Tests
+dotnet add package Pixnop.Atlas.XUnit
 ```
 
-Each piece matters:
+Name the project anything except the id of a package it depends on (not `Pixnop.Atlas.XUnit`,
+not `Pixnop.Atlas`, not `xunit`). A project's identity to NuGet is its name, so a project
+named after one of its own dependencies makes restore see a cycle: it fails with `NU1108:
+Cycle detected`, and `dotnet add package` refuses outright. See [[Troubleshooting]].
 
-- The `Reference` to `VintagestoryAPI.dll` is required because game types appear directly in
-  `IWorldSession` method signatures, so the test project must compile against them.
-- `Pixnop.Atlas.XUnit` ships `build/Atlas.E2E.targets` as a `buildTransitive` MSBuild target
-  (packed into the NuGet package itself, under `buildTransitive/Pixnop.Atlas.XUnit.targets`).
-  For package consumers, this means **no manual `<Import>` is needed**: the target runs
-  automatically on every build and copies the game's own `Newtonsoft.Json.dll` over whatever
-  version the test SDK pulled in transitively. Skipping this fix does not fail the build; it
-  fails at test run time instead, with a confusing `MissingMethodException`. See
-  [[Troubleshooting]].
+Add the `VintagestoryAPI` reference by hand (`dotnet add package` cannot add a raw
+`<Reference>`); game types like `BlockPos` appear directly in `IWorldSession` method
+signatures used in scenario bodies, so the test project must compile against them:
+
+```xml
+<ItemGroup>
+  <Reference Include="VintagestoryAPI">
+    <HintPath>$(VINTAGE_STORY)\VintagestoryAPI.dll</HintPath>
+  </Reference>
+</ItemGroup>
+```
+
+From `Pixnop.Atlas.XUnit` 0.14.1, the package brings `xunit.assert` itself, so `Assert` is
+available with no extra package. On 0.14.0 and earlier, add the `xunit` package too, or
+`Assert` fails to compile with `CS0103`. See [[Troubleshooting]].
+
+`Pixnop.Atlas.XUnit` also ships `build/Atlas.E2E.targets` as a `buildTransitive` MSBuild target
+(packed into the NuGet package itself, under `buildTransitive/Pixnop.Atlas.XUnit.targets`).
+For package consumers, this means **no manual `<Import>` is needed**: the target runs
+automatically on every build and copies the game's own `Newtonsoft.Json.dll` over whatever
+version the test SDK pulled in transitively. Skipping this fix does not fail the build; it
+fails at test run time instead, with a confusing `MissingMethodException`. See
+[[Troubleshooting]].
 
 <details>
 <summary>Building from source instead</summary>
@@ -96,6 +96,9 @@ using Xunit;
   assembly's own output directory, not the source tree, and any path that does not resolve
   fails the boot with an `AtlasSetupException` naming it. See [[Mod Staging]] for the full path
   resolution rules and the MSBuild `ProjectReference` sugar that avoids hand-writing this path.
+- If your mod is a project in the same solution, the test project references the mod project,
+  never the reverse: a `ProjectReference` back from the mod to the tests fails restore with
+  `MSB4006`, a circular dependency in the target graph. See [[Mod Staging]].
 
 ## 3. Write a scenario
 
@@ -104,6 +107,7 @@ This one uses a vanilla block, so no mod is required to try Atlas out:
 ```csharp
 using Atlas.Api;
 using Atlas.XUnit;
+using System.Threading.Tasks;
 using Vintagestory.API.MathTools;
 using Xunit;
 

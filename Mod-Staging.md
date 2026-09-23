@@ -42,6 +42,10 @@ instead:
 </ProjectReference>
 ```
 
+This `ProjectReference` goes in the test project, pointing at the mod project. Do not add
+one back from the mod project to the tests: MSBuild reads that as a circular dependency and
+restore fails with `MSB4006`. See [[Troubleshooting]].
+
 `Pixnop.Atlas.XUnit` ships a `buildTransitive` MSBuild target (`WriteAtlasModManifest`,
 defined in `build/Atlas.E2E.targets`) that runs automatically on every build of every package
 consumer. It reads `_ResolvedProjectReferencePaths` (the item MSBuild produces after

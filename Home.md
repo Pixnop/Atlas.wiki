@@ -6,8 +6,11 @@ lets you write deterministic scenarios in plain C# with xUnit.
 
 Atlas is generic: any Vintage Story mod is testable, with no dependency on any particular mod.
 
-**Current version: v0.14.0**, published on
-[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). `World.BootDiagnostics` lists every
+**Current version: v0.14.1**, published on
+[NuGet](https://www.nuget.org/packages/Pixnop.Atlas.XUnit). `Pixnop.Atlas.XUnit` now brings
+`xunit.assert` itself, so `Assert` is available with Atlas alone, and a project that also
+pulls xUnit v3 fails the build with a clear Atlas error (`ATLAS001`) instead of an ambiguous
+`CS0433`; see [[Getting Started]] and [[Troubleshooting]]. `World.BootDiagnostics` lists every
 engine warning, error or fatal logged since the boot started, each entry carrying its level,
 source and the asset it names when there is one; `[AtlasWorld(StrictBootDiagnostics = true)]`
 turns a bad boot into a failing test outright, `[AtlasAllowBootDiagnostic]` lets strict mode

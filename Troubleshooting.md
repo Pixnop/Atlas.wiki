@@ -19,6 +19,87 @@ keep every scratch directory, green ones included, while debugging.
 On CI the directory dies with the runner, so upload it as an artifact when a job fails; see
 [[CI Recipes]] for the step Atlas's own workflow uses.
 
+## NU1108 "Cycle detected" (project named after one of its own packages)
+
+**Symptom**, on `dotnet restore` or `dotnet add package`:
+
+```
+error NU1108: Cycle detected.
+  Pixnop.Atlas.XUnit -> Pixnop.Atlas.XUnit (>= 0.14.0).
+```
+
+or the same shape naming `Pixnop.Atlas`, `Pixnop.Atlas.Bridge`, or `xunit` instead.
+`dotnet add package` can refuse outright instead, with "A ProjectReference with the same
+name already exists".
+
+**Root cause**: a project's identity to NuGet is its name. A test project named
+`Pixnop.Atlas.XUnit` (or `Pixnop.Atlas`, or `xunit`) collides with the package of the same
+name in its own dependency graph, and restore reads that as a cycle.
+
+**Fix**: rename the project to anything that is not the id of a package it references, for
+example `MyMod.Tests`. See [[Getting Started]].
+
+## MSB4006 circular dependency (mod and test project reference each other)
+
+**Symptom**:
+
+```
+error MSB4006: There is a circular dependency in the target dependency graph involving
+target "_GenerateRestoreProjectPathWalk".
+```
+
+**Root cause**: the mod project and the test project hold a `ProjectReference` to each
+other. This is an MSBuild target-graph cycle, not the NuGet package cycle above, but it
+reads the same way and is hit the same way: by wiring the mod and its tests together in
+both directions.
+
+**Fix**: the reference goes one way only, test project to mod project. Remove the
+`ProjectReference` back from the mod to the tests. See [[Mod Staging]].
+
+## CS0433 ambiguous FactAttribute, or ATLAS001 (xUnit v3 is not supported)
+
+**Symptom**, on a project built against the `xunit3` template or the `xunit.v3.*` packages:
+
+```
+error CS0433: The type 'FactAttribute' exists in both 'xunit.core, Version=2.9.3.0, ...'
+and 'xunit.v3.core, Version=4.0.1.0, ...'
+```
+
+From 0.14.1, the same setup instead fails the build with `ATLAS001`, an Atlas-owned error
+stating plainly that Atlas runs on xUnit v2 and the project is pulling xUnit v3, in place
+of the ambiguity above. 0.14.0 and earlier only ever produce the `CS0433`.
+
+**Root cause**: `Pixnop.Atlas.XUnit` is built on xUnit v2 extensibility
+(`xunit.extensibility.execution` 2.9.x) and cannot run on xUnit v3's runtime. A project
+that also references `xunit.v3.core` (directly, or through the `dotnet new xunit3`
+template) ends up with both `FactAttribute` definitions in scope.
+
+**Fix**: use the stock `dotnet new xunit` template (xUnit v2), not `xunit3`. See
+[[Getting Started]].
+
+## CS0103 "The name 'Assert' does not exist in the current context"
+
+**Symptom**: the test project compiles everything except calls to `Assert`.
+
+**Root cause**: on `Pixnop.Atlas.XUnit` 0.14.0 and earlier, the package depends on
+`Pixnop.Atlas` and `xunit.extensibility.execution` only, not `xunit.assert`, so `Assert`
+is not in scope unless the project also references the `xunit` package directly.
+
+**Fix**: add `<PackageReference Include="xunit" ... />` to the project, or upgrade to
+`Pixnop.Atlas.XUnit` 0.14.1 or later, which brings `xunit.assert` itself.
+
+## CS0246 "The type or namespace name 'Task' could not be found"
+
+**Symptom**: a scenario method returning `Task` or `async Task` fails to compile with
+`CS0246`.
+
+**Root cause**: `System.Threading.Tasks` is not in scope, either because the project has
+`<ImplicitUsings>` off, or a hand-written `using` list left it out.
+
+**Fix**: add `using System.Threading.Tasks;` to the scenario file, or enable
+`<ImplicitUsings>enable</ImplicitUsings>` in the csproj (the default from `dotnet new
+xunit`). See [[Getting Started]].
+
 ## AtlasSetupException
 
 Thrown when Atlas cannot prepare the test environment. Common causes:
