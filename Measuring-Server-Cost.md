@@ -44,6 +44,15 @@ and compare the two with a short script that fails only when the measured p95 ex
 { "version": 1, "baselines": { "MyExpensiveTickHandler": { "expectedP95Ms": 8, "toleranceMs": 4 } } }
 ```
 
+The scenario writes its measured p95 to a result file keyed the same way:
+
+```csharp
+TickMeasurement measured = await World.MeasureTicks(200);
+File.WriteAllText(
+    "tick-timing-results.json",
+    $$"""{"scenario": "MyExpensiveTickHandler", "p95Ms": {{measured.BusyTime.P95Ms}}}""");
+```
+
 ```python
 import json, sys
 
