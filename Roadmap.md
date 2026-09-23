@@ -17,9 +17,10 @@ release by release. In capability terms, everything below is shipped and documen
   `PlaceSchematic`, the `Api` escape hatch.
 - **World isolation**: the trilogy `FreshWorld` / `RollbackWorld` / `RestartWorld`, with
   rollback covering joined players and mini-dimensions and the `atlas:rollback:*` hooks for
-  mods that keep state of their own. Scenario order within a class stays source-order-free by
-  design (closed as [#67](https://github.com/Pixnop/Atlas/issues/67), see ADR 0010): the wiki
-  documents the pattern, and Atlas ships no ordering of its own.
+  mods that keep state of their own. Atlas ships no first-class scenario ordering
+  ([#67](https://github.com/Pixnop/Atlas/issues/67),
+  [ADR 0010](https://github.com/Pixnop/Atlas/blob/main/docs/adr/0010-scenario-ordering.md)):
+  the wiki documents the pattern for a class that needs one.
 - **World setup**: prebuilt world fixtures authored with `atlas fixture`, pre-boot data file
   seeding (`[AtlasDataFiles]`), folder/zip/dll mod staging and the `AtlasMod` MSBuild sugar.
 - **Test players**: headless players in the Playing client state, several per world, kicks and
