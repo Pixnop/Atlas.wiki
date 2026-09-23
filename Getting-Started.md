@@ -14,8 +14,13 @@
 
 ## 1. Create the test project
 
-Atlas runs on xUnit v2. Start from the stock template, not xUnit v3 (the `xunit3` template,
-the `xunit.v3.*` packages): v3 is not supported, see [[Troubleshooting]].
+Atlas goes in its own test project, next to your mod, never added to the mod's own project
+file: the mod project has no xUnit test SDK, so `Assert` fails to compile there and `dotnet
+test` finds nothing to run. Atlas runs on xUnit v2, 2.9.3 or newer. Start from the stock
+template, not xUnit v3 (the `xunit3` template, the `xunit.v3.*` packages): v3 is not
+supported, see [[Troubleshooting]]. A test project scaffolded by an older SDK template can
+still pin `xunit` below 2.9.3, which fails restore with `NU1107` once Atlas is added; update
+it if so, see [[Troubleshooting]].
 
 ```sh
 dotnet new xunit -n MyMod.Tests
@@ -23,11 +28,19 @@ cd MyMod.Tests
 dotnet add package Pixnop.Atlas.XUnit
 ```
 
-Name the project anything except the id of a package it depends on (not `Pixnop.Atlas.XUnit`,
-not `Pixnop.Atlas`, not `xunit`). A project's identity to NuGet is its name, so a project
-named after one of its own dependencies makes restore see a cycle: it fails with `NU1108:
-Cycle detected`, and `dotnet add package` can refuse outright instead. See
-[[Troubleshooting]].
+This targets `net10.0`, the template's default on the .NET 10 SDK. Keep it there even
+though your mod targets `net8.0` for Vintage Story 1.21: Atlas's dependencies, and from
+0.14.1 its packaging, are `net10.0`-only, so another framework either fails restore cleanly
+(0.14.1 and later, `NU1202`) or installs with the Atlas types missing (0.14.0 and earlier,
+`CS0246`). See [[Troubleshooting]].
+
+Always pass `-n`: without it, `dotnet new` names the project after the current folder, so
+running it inside a folder called `Xunit` names the project `Xunit` just as surely as typing
+it would. Name the project anything except the id of a package it depends on (not
+`Pixnop.Atlas.XUnit`, not `Pixnop.Atlas`, not `xunit`, not `Xunit`). A project's identity to
+NuGet is its name, so a project named after one of its own dependencies makes restore see a
+cycle: it fails with `NU1108: Cycle detected`, for example `Xunit -> xunit (>= 2.9.3)`, and
+`dotnet add package` can refuse outright instead. See [[Troubleshooting]].
 
 Add the `VintagestoryAPI` reference by hand (`dotnet add package` cannot add a raw
 `<Reference>`); game types like `BlockPos` appear directly in `IWorldSession` method
@@ -142,7 +155,11 @@ See [[Writing Scenarios]] for the full attribute reference and authoring rules, 
 run the compiled assembly without VSTest (including multi-process parallel execution), and
 [[Troubleshooting]] if something does not work as expected.
 
-For a working version of everything above, the repository's
-[samples/](https://github.com/Pixnop/Atlas/tree/main/samples) directory holds a scenario
-project with the mods it stages, runnable with
-`VINTAGE_STORY=/path/to/install dotnet test samples/Sample.Scenarios`.
+The repository's [samples/](https://github.com/Pixnop/Atlas/tree/main/samples) directory
+holds a worked example of everything above, with the mods it stages, runnable from a clone
+with `VINTAGE_STORY=/path/to/install dotnet test samples/Sample.Scenarios`. It only builds
+inside the repository, though: its target framework comes from the repo's
+`Directory.Build.props`, and it references Atlas's own source projects rather than the
+NuGet package, so a `Sample.Scenarios` folder copied out on its own fails with
+`NETSDK1013`. To reuse its scenarios, copy the `.cs` files into a project made as in step 1
+above, not the sample's `.csproj`. See [[Troubleshooting]].
