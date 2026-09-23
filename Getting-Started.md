@@ -87,7 +87,9 @@ using Xunit;
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
 
 // Optional until you have a mod to stage; a path that does not resolve fails the boot.
-[assembly: AtlasMods("relative/path/to/your/mod")]
+// Resolved relative to the test assembly's OUTPUT directory, not the source tree: see
+// [[Mod Staging]].
+// [assembly: AtlasMods("relative/path/to/your/mod")]
 ```
 
 - `CollectionBehavior(DisableTestParallelization = true)` is required: Atlas hosts at most one
