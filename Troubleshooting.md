@@ -165,16 +165,18 @@ run there once the code compiles.
   `xunit.extensibility.execution` only, not `xunit.assert`, so `Assert` is not in scope
   unless the project also references the `xunit` package directly.
 - `Pixnop.Atlas.XUnit` was added to the mod's own project file instead of a separate test
-  project. On 0.14.0 and earlier, the mod project has no xUnit test SDK at all, so `Assert`
-  fails to compile.
+  project. On 0.14.0 and earlier, on a `net10.0` mod project, the mod project has no xUnit
+  test SDK at all, so `Assert` fails to compile. On a `net8.0` mod (Vintage Story 1.21), the
+  package installs with none of its dependencies instead; see the CS0246 entry above.
 
 **Fix**: for the first case, add `<PackageReference Include="xunit" ... />` to the project,
 or upgrade to `Pixnop.Atlas.XUnit` 0.14.1 or later, which brings `xunit.assert` itself. For
 the second, move `Pixnop.Atlas.XUnit` to its own test project as in [[Getting Started]]; it
-never goes in the mod project. On 0.14.1 or later, the same mistake compiles instead of
-failing: the package brings `xunit.assert` itself, so `Assert` resolves in the mod project
-too, and `dotnet test` exits 0 having run nothing, since there is no separate test project
-for it to discover.
+never goes in the mod project. On 0.14.1 or later, on a `net10.0` mod project, the same
+mistake compiles instead of failing: the package brings `xunit.assert` itself, so `Assert`
+resolves in the mod project too, and `dotnet test` exits 0 having run nothing, since there
+is no separate test project for it to discover. On a `net8.0` mod (Vintage Story 1.21), it
+fails restore with `NU1202` instead; see the NU1202 entry above.
 
 ## CS0246 "The type or namespace name 'Task' could not be found"
 
