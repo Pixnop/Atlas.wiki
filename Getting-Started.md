@@ -59,7 +59,7 @@ available with no extra package. On 0.14.0 and earlier, add the `xunit` package 
 `Assert` fails to compile with `CS0103`. See [[Troubleshooting]].
 
 `Pixnop.Atlas.XUnit` also ships `build/Atlas.E2E.targets` as a `buildTransitive` MSBuild target
-(packed into the NuGet package itself, under `buildTransitive/Pixnop.Atlas.XUnit.targets`).
+(packed into the NuGet package itself, under `buildTransitive/net10.0/Pixnop.Atlas.XUnit.targets`).
 For package consumers, this means **no manual `<Import>` is needed**: the target runs
 automatically on every build and copies the game's own `Newtonsoft.Json.dll` over whatever
 version the test SDK pulled in transitively. Skipping this fix does not fail the build; it
