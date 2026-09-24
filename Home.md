@@ -32,7 +32,8 @@ public class MarkerScenarios : AtlasScenarioBase
 }
 ```
 
-Run it with `dotnet test`. No client, no window, no manual server setup.
+Run it with `dotnet test`, after the setup in [[Getting Started]]. No client, no window, no
+manual server setup.
 
 ## Where to start
 
@@ -41,8 +42,8 @@ full attribute and API reference, [[Troubleshooting]] for when something does no
 
 ## Guides
 
-- **World and players**: the attribute reference, the world-isolation trilogy (fresh, rollback,
-  restart), fixtures, dimensions, test players.
+- **World and players**: [[Writing Scenarios]], the attribute reference, the world-isolation
+  trilogy (fresh, rollback, restart), fixtures, dimensions, test players.
 - **Boot checks and server cost**: [[Boot Diagnostics]] asserts a mod booted clean;
   [[Measuring Server Cost]] profiles a scenario's server-side cost with `MeasureTicks`.
 - **Client-side assertions**: [[Client-Side Testing]], what the server sent a test player
@@ -57,7 +58,7 @@ full attribute and API reference, [[Troubleshooting]] for when something does no
 
 ## Version and compatibility
 
-Current version: **v0.14.1**. See the [release notes](https://github.com/Pixnop/Atlas/releases)
+Current stable version: **v0.14.1**. See the [release notes](https://github.com/Pixnop/Atlas/releases)
 and the [CHANGELOG](https://github.com/Pixnop/Atlas/blob/main/CHANGELOG.md) for what changed.
 
 Supported: Vintage Story 1.21.0 through 1.22.7, 1.20.x best effort; 1.19.x and older are
