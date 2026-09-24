@@ -3,10 +3,8 @@
 Atlas boots a real, headless Vintage Story server inside your `dotnet test` process and lets
 you write scenarios in plain C# with xUnit v2. A scenario queries and mutates the live world,
 advances it tick by tick, and asserts on it: integration and regression tests against a real
-engine, not unit tests against a stand-in. Client-side assertions are part of it too: what the
-server sends a test player (block highlights, particles, mod-channel packets, chat) is
-captured and decoded as a real client would decode it. Nothing renders and no client process
-runs, so a mod's own client code (renderers, dialogs, hotkeys) stays out of reach.
+engine, not unit tests against a stand-in. Nothing renders and no client process runs; what the
+server sends a test player is still assertable (see [[Client-Side Testing]]).
 
 Atlas is generic: any Vintage Story mod is testable, with no dependency on any particular one.
 
@@ -43,8 +41,8 @@ full attribute and API reference, [[Troubleshooting]] for when something does no
 
 ## Guides
 
-- **World and players**: [[Writing Scenarios]], the attribute reference, the world-isolation
-  trilogy (fresh, rollback, restart), fixtures, dimensions, test players.
+- **World and players**: the attribute reference, the world-isolation trilogy (fresh, rollback,
+  restart), fixtures, dimensions, test players.
 - **Boot checks and server cost**: [[Boot Diagnostics]] asserts a mod booted clean;
   [[Measuring Server Cost]] profiles a scenario's server-side cost with `MeasureTicks`.
 - **Client-side assertions**: [[Client-Side Testing]], what the server sent a test player
@@ -62,12 +60,12 @@ full attribute and API reference, [[Troubleshooting]] for when something does no
 Current version: **v0.14.1**. See the [release notes](https://github.com/Pixnop/Atlas/releases)
 and the [CHANGELOG](https://github.com/Pixnop/Atlas/blob/main/CHANGELOG.md) for what changed.
 
-Supported floor is Vintage Story 1.21.0 through 1.22.7, with 1.20.x best effort; 1.19.x and
-older are rejected at boot. See [[Compatibility]] for the per-version sweep.
+Supported: Vintage Story 1.21.0 through 1.22.7, 1.20.x best effort; 1.19.x and older are
+rejected at boot. See [[Compatibility]] for the per-version sweep.
 
 ## Links
 
 - [NuGet package](https://www.nuget.org/packages/Pixnop.Atlas.XUnit)
-- [Mod DB page](https://mods.vintagestory.at/atlas)
+- [Mod DB page](https://mods.vintagestory.at/atlas): follow releases and leave feedback.
 - [GitHub repo](https://github.com/Pixnop/Atlas)
-- [Issues](https://github.com/Pixnop/Atlas/issues)
+- [Issues](https://github.com/Pixnop/Atlas/issues): bug reports and feature requests.

@@ -47,6 +47,10 @@ the engine logged anything at `Warning` level or above between the start of the 
 world becoming ready (the engine's tick-overload warning excepted, see above). Off by default,
 so an existing class's boot behavior does not change until it opts in.
 
+Validated by two real consumer projects with no regression: one project's full suite (30
+scenarios) on all three 0.14.0 release candidates, with strict boot diagnostics exercised
+against its own mod, and the other's 20 scenarios on vanilla and Stratum on rc.1 and rc.2.
+
 ## Allowing a deliberate warning
 
 A mod that warns on purpose (boots unconfigured with defaults, say) can still turn strict mode
