@@ -158,9 +158,9 @@ fixture is written then); 2 on usage errors.
 
 `atlas diff <baseline.trx> <candidate.trx>` compares two TRX reports and buckets what
 changed between them. It makes differential testing first class: the pattern it grew out of
-is running the same suite against a baseline and against a candidate (StratumParity runs it
-against vanilla Vintage Story and against the Stratum fork on every push) and gating on the
-outcome comparison, which used to be hand-rolled scripts.
+is running the same suite against a baseline and against a candidate (a differential-CI
+consumer runs it against vanilla Vintage Story and against the Stratum fork on every push)
+and gating on the outcome comparison, which used to be hand-rolled scripts.
 
 ```sh
 atlas diff vanilla.trx fork.trx

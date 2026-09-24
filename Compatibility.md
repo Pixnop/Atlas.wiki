@@ -86,17 +86,17 @@ The per-push `prebuilt-cross-install` CI lane proves the supported path from one
 samples built once against 1.22.3 run unmodified (`--no-build`) on 1.21.7, again on 1.21.7
 (idempotence), and back on 1.22.3, with byte-identity asserts on the staged copy. This is
 what closes the old "no CI lane yet" caveat, and it removes the per-install rebuild that a
-single-`VINTAGE_STORY` differential CI used to pay (StratumParity's vanilla-plus-fork CI had
-doubled its time on it).
+single-`VINTAGE_STORY` differential CI used to pay (a differential-CI consumer's
+vanilla-plus-fork CI had doubled its time on it).
 
 **The one-shot pattern: `atlas stage` before a `--no-build` run.** Auto-staging's
 fail-then-rerun still needs a rerun: on the first run in a process after repointing
 `VINTAGE_STORY`, the module initializer re-stages the copy on disk correctly, but if engine
 types were already JITted before any Atlas code ran, THAT run still fails; only the rerun
 goes green. A script that runs each install exactly once (a one-shot cross-install script,
-StratumParity's `run-parity.sh` case) cannot absorb that cycle. Since 0.11.0, `atlas stage
-<dir-or-dll>` (see [[CLI]]) runs the identical staging decision explicitly, as its own
-process, ahead of time:
+a differential-CI consumer's own `run-parity.sh`) cannot absorb that cycle. Since 0.11.0,
+`atlas stage <dir-or-dll>` (see [[CLI]]) runs the identical staging decision explicitly, as
+its own process, ahead of time:
 
 ```sh
 atlas stage out/ && VINTAGE_STORY=... dotnet test out/ --no-build
