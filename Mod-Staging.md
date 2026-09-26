@@ -42,6 +42,13 @@ Stage the mod and its dependency together as a folder mod instead: a folder hold
 listed once in `AtlasMods`. The loader accepts a dll with no `ModSystem` of its own as long as
 it sits in a code mod folder alongside one that has one.
 
+The `modinfo.json` is not optional there. For a folder or `.zip` mod the game reads only that
+file: without it the mod fails to load with `Missing modinfo.json`, and a `[ModInfo]`
+attribute in the dll is not consulted (the attribute is read only for a bare `.dll` staged on
+its own). The mod id the game uses is then the one in `modinfo.json`, so if your released
+`modinfo.json` and your `[ModInfo]` attribute disagree, a folder-staged test runs under the
+json's id, the same as players do.
+
 ## The MSBuild sugar: ProjectReference + AtlasMod=true
 
 Hand-writing a relative path gets fragile as soon as build configuration or output layout
