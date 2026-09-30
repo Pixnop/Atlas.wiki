@@ -209,10 +209,29 @@ jobs:
   [VintageStory-Issues#9798](https://github.com/anegostudios/VintageStory-Issues/issues/9798).
   See [[Troubleshooting]].
 - **Version-compat suites**: testing two builds of the same mod against each other (a fixture
-  world saved by one build, loaded by the other) needs one test project per build direction,
-  never a `ProjectReference` to one build while staging another in the same process: see
-  [[Mod Staging]]. Build each fixture with `atlas fixture` (above) as its own CI step, ahead
-  of the verifier that stages the other build.
+  world saved by one build, loaded by the other) needs one test project per staged build,
+  never a `ProjectReference` to one build while staging another in the same process (see
+  [[Mod Staging]] for why). Build each fixture with `atlas fixture` as its own step, ahead of
+  the verifier that boots it:
+
+  ```sh
+  dotnet tool install -g Pixnop.Atlas.Cli
+  export VINTAGE_STORY="$VS_LATEST_DIR"
+  dotnet build tests/YourMod.Compat.Release -c Release   # stages the published release
+  dotnet build tests/YourMod.Compat.Dev -c Release       # stages the dev build
+  atlas fixture tests/YourMod.Compat.Release/bin/Release/net10.0/YourMod.Compat.Release.dll \
+    --scenario BuildsReleaseWorld --out fixtures/release.vcdbs
+  atlas fixture tests/YourMod.Compat.Dev/bin/Release/net10.0/YourMod.Compat.Dev.dll \
+    --scenario BuildsDevWorld --out fixtures/dev.vcdbs
+  dotnet test tests/YourMod.Compat.Dev -c Release --no-build       # boots fixtures/release.vcdbs
+  dotnet test tests/YourMod.Compat.Release -c Release --no-build   # boots fixtures/dev.vcdbs
+  ```
+
+  `atlas fixture` exits 1 when its builder fails and writes nothing, so a failed step stops the
+  job before any verifier runs; add `--force` if the `--out` path can already exist (a
+  cached or reused workspace). A verifier's `SaveFile` is relative to its own test assembly's
+  directory, so it points back at the `fixtures` folder with `../` segments, the way
+  `AtlasMods` paths do. See [[CLI]] for the flags and exit codes.
 - **Performance baselines** (since 0.14.0): `World.MeasureTicks(count)` can
   back a CI performance gate the way a benchmark-baseline JSON plus a CI job does in other
   harnesses. Keep a small baselines file (expected p95 busy time per pass, plus a tolerance),

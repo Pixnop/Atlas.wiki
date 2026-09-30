@@ -61,16 +61,33 @@ whatever channel name is passed, and the game registers its own channels with th
 reads them. The `worldmap` channel is one: the server sends a `MapLayerUpdate`
 (`Vintagestory.GameContent`) whose `Maplayers` entries carry each map layer's own bytes,
 keyed by the layer's registered code (`"waypoints"` for the player-set-marker layer), and
-that layer's bytes decode the same way the client's own map manager reads them:
+those bytes decode the way the client's own waypoint layer reads them. `MapLayerUpdate`,
+`MapLayerData` and `Waypoint` live in `Mods/VSEssentials.dll`, not in `VintagestoryAPI.dll`, so
+the scenario project needs one more reference next to the one from [[Getting Started]]:
+
+```xml
+<Reference Include="VSEssentials">
+  <HintPath>$(VINTAGE_STORY)\Mods\VSEssentials.dll</HintPath>
+</Reference>
+```
 
 ```csharp
 // using Vintagestory.API.Util;
 // using Vintagestory.GameContent;
 
-MapLayerUpdate update = Assert.Single(player.Client.Packets<MapLayerUpdate>("worldmap"));
-MapLayerData waypointLayer = Assert.Single(update.Maplayers, l => l.ForMapLayer == "waypoints");
+player.Client.Clear();
+await player.ExecuteCommand("/waypoint add red Camp");
+
+MapLayerUpdate update = player.Client.Packets<MapLayerUpdate>("worldmap")
+    .Last(u => u.Maplayers.Any(l => l.ForMapLayer == "waypoints"));
+MapLayerData waypointLayer = update.Maplayers.Single(l => l.ForMapLayer == "waypoints");
 List<Waypoint> waypoints = SerializerUtil.Deserialize<List<Waypoint>>(waypointLayer.Data);
 ```
+
+The server sends the player's whole waypoint list again on every add, modify or remove, and
+nothing on join, which is why the sample clears first and takes the last update that carries
+the layer. Other layers share the channel (the ores layer sends its own updates on it), so
+asserting `Assert.Single` on the raw packet list holds only until a second one arrives.
 
 ### The records
 

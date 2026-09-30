@@ -117,30 +117,34 @@ both directions (for example, a world the published release wrote, loaded by the
 build, and back). This runs into a staging trap that has nothing to do with paths: two builds
 of the same mod usually share one assembly identity, since most mods do not bump
 `AssemblyVersion` on every build, and the .NET process binds an assembly identity to a single
-loaded copy for its whole lifetime. Whichever build lands in the staging folder first is what
-every scenario in that process runs against, silently, even a scenario written to exercise
-the other build.
+loaded copy for its whole lifetime. Whichever copy the process loads first is what every
+scenario in that process runs against, silently, even a scenario written to exercise the
+other build.
 
-Never `ProjectReference` one build while staging another in the same test project. A
-`ProjectReference` tagged `AtlasMod=true` (above) puts that project's own build output next
-to the test assembly; staging a different build of the same identity alongside it, in the
-same process, does not give a scenario two builds to choose between, it gives every scenario
-whichever one bound first.
+Never `ProjectReference` one build while staging another in the same test project. Any
+`ProjectReference` to the mod copies its build output next to the test assembly, whether or
+not it carries `AtlasMod=true` (above), so a reference added only to use the mod's packet
+types in assertions falls into the same trap. Staging a different build of the same identity
+alongside it does not give a scenario two builds to choose between: every scenario gets
+whichever copy bound first, and that can be the one next to the test assembly rather than
+the one that was staged.
 
-The fix is one test project per build direction, not one project with two scenario classes:
+The rule is one test project per staged build:
 
-- One verifier project per direction, staging only the build under test (the release zip or
-  extracted folder via `[assembly: AtlasMods(...)]`, or the dev build via `ProjectReference`
-  plus `AtlasMod=true`, never both in the same project) and booting against the fixture world
-  the *other* build produced.
-- One builder project per build, an ordinary builder scenario (see [[CLI]], `atlas fixture`)
-  run against that build alone, so its fixture is written before either verifier stages
-  anything.
+- The project for the published release stages it (the zip or extracted folder via
+  `[assembly: AtlasMods(...)]`) and has no `ProjectReference` to the mod at all.
+- The project for the dev build stages it (`ProjectReference` plus `AtlasMod=true`) and never
+  lists the release.
+- In each project, a builder scenario, an ordinary scenario run with `atlas fixture` (see
+  [[CLI]]), writes the fixture world from that project's build, and a verifier scenario boots
+  the fixture the *other* build wrote, through `[AtlasWorld(SaveFile = ...)]`.
 
-Four projects in total for a two-way suite: two fixture builders, two verifiers. See
-[[CI Recipes]] for producing each fixture with `atlas fixture` as its own CI step, ahead of
-the verifier that stages the other build.
+A builder and a verifier that stage the same build can share a project, so a two-way suite
+needs two projects at minimum. Splitting builders from verifiers into four is fine when you
+want each project to keep one job; what may not be shared is a project between the two
+builds. The order comes from the CI steps, not from the project split: each fixture is built
+as its own step, ahead of the verifier that reads it. See [[CI Recipes]] for the sequence.
 
-From 0.15.1, staging a mod whose assembly identity the engine already bound to a different
-file fails the boot with an error naming the mismatch, instead of silently running whichever
-build bound first.
+From 0.15.1, when the engine loaded a different build of a mod than the one Atlas staged, the
+boot fails with a clear error instead of running silently against the wrong build. The
+project split above is still what keeps a suite from tripping it.
