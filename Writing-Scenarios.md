@@ -678,7 +678,10 @@ Behavior worth knowing:
 - An **unknown command does not throw**: it completes with `Ok = false` and
   `Raw.ErrorCode == "nosuchcommand"`, so scenarios can assert on intentional failures.
 - Commands whose argument parsing goes async (e.g. player lookups) complete on a later tick;
-  the returned task follows them to their final result.
+  the returned task follows them to their final result. The engine reports such a command as
+  `Deferred` first and calls back again once the handler has run; only that final callback
+  completes the task, so the result is never `Deferred` (a hand-built helper that returns on the
+  first callback can stop at it).
 
 This replaces the SaveGame side channel earlier versions needed for driving a fixture mod
 through commands: register a command in the fixture mod, return a `TextCommandResult` from its

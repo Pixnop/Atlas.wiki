@@ -46,11 +46,11 @@ previous read, then answers.
 | Member | Returns | Notes |
 |---|---|---|
 | `Highlights(int slot)` | `IReadOnlyList<HighlightedBlock>` | The slot's **current state**: the positions and colors of the last `HighlightBlocks` packet the server sent for that slot, in the order it sent them. The client replaces a slot's highlight on every packet and drops it when the packet carries no positions, so "latest packet wins, empty clears" is exactly what a client shows. Empty when nothing was ever sent for the slot. |
-| `Particles()` | `IReadOnlyList<SpawnedParticles>` | A **history**: every particle spawn the server sent to the player since the last clear, oldest first. |
-| `Packets<T>(string channel)` | `IReadOnlyList<T>` | Every message of type `T` the server sent on the mod network channel `channel`, oldest first, deserialized with the same protobuf serializer the engine uses for channel messages. Channel and message ids are resolved through the server's own channel registry. Throws `ArgumentException` naming what the mod's server side must register when the channel or the type is unknown. |
-| `Chat()` | `IReadOnlyList<ReceivedChatLine>` | Every chat line the server sent to the player (`SendMessage`, group broadcasts, join announcements, command replies), oldest first, with its chat type and group id. |
+| `Particles()` | `IReadOnlyList<SpawnedParticles>` | A **history**: every particle spawn the server sent to the player since the join or the last clear, oldest first, whatever earlier reads returned. |
+| `Packets<T>(string channel)` | `IReadOnlyList<T>` | Every message of type `T` the server sent on the mod network channel `channel`, oldest first, deserialized with the same protobuf serializer the engine uses for channel messages, since the join or the last clear. Channel and message ids are resolved through the server's own channel registry. Throws `ArgumentException` naming what the mod's server side must register when the channel or the type is unknown (before it reads anything, so a call that throws drains nothing). |
+| `Chat()` | `IReadOnlyList<ReceivedChatLine>` | Every chat line the server sent to the player (`SendMessage`, group broadcasts, join announcements, command replies), oldest first, with its chat type and group id. **Cumulative**: everything since the join or the last `Clear()`, not since the last read. |
 | `ChatLines()` | `IReadOnlyList<string>` | A projection of `Chat()` onto just the message text, same order, same clearing semantics. |
-| `Clear()` | `void` | Forgets everything captured so far, undecoded packets included; the next reads only reflect what the server sends from now on. |
+| `Clear()` | `void` | Forgets everything captured so far, undecoded packets included; the next reads only reflect what the server sends from now on. It also empties the connection's receive buffer, the same as a read does. |
 
 Only the TCP stream is captured: messages sent over a UDP mod channel (`RegisterUdpChannel`)
 and the engine's own UDP traffic (entity positions) are not observed.
@@ -146,9 +146,11 @@ channels the client would draw, so the mismatch shows up in the test.
 
 ### Clearing rules
 
-- `Clear()` is explicit and forgets everything captured so far.
+- `Clear()` is explicit and forgets everything captured so far. It also empties the connection's
+  receive buffer, so a raw reader attached to that buffer before the call loses whatever was
+  pending in it.
 - A `RollbackWorld` restore clears the observations: the world state rewound, so anything
-  captured before the rewind would mislead. Atlas hooks the same `atlas:rollback:restored`
+  captured before the rewind would mislead. It does exactly what `Clear()` does, buffer included. Atlas hooks the same `atlas:rollback:restored`
   event-bus moment a cooperating mod uses to resync its own in-memory state (after the SaveGame
   restore, before any chunk column reloads); whatever the engine re-sends after the restore is
   captured normally. Players joined before the snapshot survive the restore with their
@@ -195,7 +197,10 @@ on the highest-privilege role, silently undoing it.
 combines what the other two give separately: like `Say`, it runs as this player, privileges,
 position and entity included; like `IWorldSession.ExecuteCommand`, it calls the engine's command
 dispatch directly and returns a `CommandResult`, with no network round trip and no 100-tick
-bound. What it does not do is capture a reply the handler sends back through
+bound. It returns the command's final result: a command whose argument parsing goes async
+reports `Deferred` first and calls back again once the handler has run, and only that final
+callback completes the task, so the result is never `Deferred` (a hand-built helper that returns
+on the first callback can stop at it). What it does not do is capture a reply the handler sends back through
 `args.Caller.Player.SendMessage`; that still needs `Client`, the same as `Say`.
 
 **The wait guarantee.** `Say` does not return as soon as the bytes are queued. It waits for the
@@ -247,6 +252,23 @@ is for the server itself to send the packet in the first place (a mod that react
 tick listener, a periodic broadcast, the particle gate below). And once a read has drained
 the connection, a second read a few ticks later sees the same lists plus whatever arrived in
 between, never a "settled" version of the first.
+
+**Reads are cumulative, not incremental.** `Chat()`, `ChatLines()`, `Particles()` and
+`Packets<T>` return everything captured since the join or the last `Clear()`, not since the last
+read, and `Highlights(slot)` keeps each slot's latest state the same way. A scenario that wants
+a window calls `Clear()` first, acts, then reads. The join itself sends chat lines (the welcome
+notification, join announcements), so the first read after `JoinPlayer` already has them.
+
+**The drain is exclusive, and it drops what it does not keep.** Every member of `Client`,
+`Clear()` included, dequeues everything pending on the connection through
+`DummyTcpNetClient.ReadMessage()` and keeps only highlight, particle, mod-channel and chat
+messages. Every other server packet (entity spawns, player groups, and the rest) is decoded and
+dropped. Nothing else can read that buffer once `player.Client` has been read: a helper that
+inspects the same buffer by reflection sees nothing of what arrived before that read, so an
+assertion that a packet is absent passes for the wrong reason. A scenario that has to prove a
+packet never arrived needs a positive control, a case where the same packet is known to arrive,
+and should check that the control passes. Reading entity spawns and the player-group listing
+through `Client` is tracked in [#172](https://github.com/Pixnop/Atlas/issues/172).
 
 **Particles only flow once the player's chunk streams.** The engine only sends a spawn to
 playing clients that were already sent the chunk at the spawn position, and chunk streaming to
