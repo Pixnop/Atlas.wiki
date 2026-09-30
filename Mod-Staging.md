@@ -148,3 +148,10 @@ as its own step, ahead of the verifier that reads it. See [[CI Recipes]] for the
 From 0.15.1, when the engine loaded a different build of a mod than the one Atlas staged, the
 boot fails with a clear error instead of running silently against the wrong build. The
 project split above is still what keeps a suite from tripping it.
+
+The check also says what it did, one line per staged mod on stderr at each boot:
+`[Atlas] staged mod '<id>': verified (MVID ...)` when it compared the staged dll with the
+assembly the engine bound, or `skipped, ...` with the reason: not a code mod, a source mod the
+engine compiles itself, or no staged dll named like the bound assembly. Source-only and
+content-only mods have no dll to compare, so for them the check does nothing, and the line says
+so.
