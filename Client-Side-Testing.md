@@ -194,15 +194,22 @@ wants to see a privilege refusal downgrades first, with `player.Player.SetRole("
 the ordinary survival role (`chat`, no server-admin privileges), then restores it the same way.
 That downgrade does not stick: every later call of `GetOrCreateServerPlayerData` for this
 player's uid puts it straight back on the highest-privilege role, silently undoing it. The
-engine makes that call when the player rejoins, when a mod grants, revokes or denies a privilege
-for it through `IPermissionManager`, and in these commands: `/self role`, `/group create` and,
-with this player as the target, `/op`, `/player <name> role`,
+engine makes that call when the player rejoins, when a mod grants, revokes or denies a
+privilege for it, or removes a denial, through `IPermissionManager`, and in these commands:
+`/self role`, `/group create` and, with this player as the target, `/op`, `/player <name> role`,
 `/player <name> privilege grant|revoke|deny|removedeny`, `/player <name> whitelist add|remove`
-and `/whitelist add|remove` (the latter only once it goes on to change the list). The other
-`/player` subcommands, and a command aimed at another player, leave the role alone. A downgraded
-player reaches the handler of `/self role` (which then reports the restored role) and of
-`/group create`; the rest need `grantrevoke` or `whitelist`, which the stock roles below admin
-lack, so they are refused first and change nothing.
+and `/whitelist add|remove` (the latter only once it goes on to change the list). The commands
+that set a role, `/op` (which names `admin`) and `/player <name> role <code>`, fetch first and
+then assign the role they name, as `SetRole` itself does, so they end on that role: run from the
+console, `/player <name> role suplayer` is another way to downgrade. Only the query form
+`/player <name> role`, with no role, and a change the engine refuses (the restored role is the
+one named, or the caller targets itself) leave the player on the highest-privilege role.
+`/player <name> wipedata` does not fetch, but it deletes the player's record, which the next
+call rebuilds on the highest-privilege role. The other `/player` subcommands, and a command
+aimed at another player, leave the role alone. A downgraded player reaches the handler of
+`/self role` (which then reports the restored role) and of `/group create`; the rest need
+`grantrevoke` or `whitelist`, which the stock roles below admin lack, so they are refused first
+and change nothing.
 
 `ITestPlayer.ExecuteCommand(command)` is the third way to run a command, and the one that
 combines what the other two give separately: like `Say`, it runs as this player, privileges,
@@ -291,11 +298,11 @@ stands for the suite's own reflection helper, a snapshot of the receive queue th
 nothing:
 
 ```csharp
-player.Client.Clear();                      // or any read: the buffer is empty from here
-int from = RawPending(player).Count;        // attach: save the position after the last Clear or read
-await ExerciseTheMod(player);               // the server sends
-var raw = RawPending(player).Skip(from);    // peek first: every packet since the attach, of any kind
-var chat = player.Client.ChatLines();       // read last: drains, and drops what it does not keep
+player.Client.Clear();                              // or any read: the buffer is empty from here
+int from = RawPending(player).Count;                // attach: save the position after the last Clear or read
+await ExerciseTheMod(player);                       // the server sends
+var raw = RawPending(player).Skip(from).ToList();   // peek first: every packet since the attach, of any kind
+var chat = player.Client.ChatLines();               // read last: drains, and drops what it does not keep
 // the read emptied the buffer again: attach anew (from = Count) before the next phase
 ```
 
