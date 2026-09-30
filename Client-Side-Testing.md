@@ -55,6 +55,23 @@ previous read, then answers.
 Only the TCP stream is captured: messages sent over a UDP mod channel (`RegisterUdpChannel`)
 and the engine's own UDP traffic (entity positions) are not observed.
 
+`Packets<T>` is not limited to a mod's own channel: matching is by full type name against
+whatever channel name is passed, and the game registers its own channels with the same
+`RegisterChannel`/`RegisterMessageType` calls a mod's server side does, so the same call
+reads them. The `worldmap` channel is one: the server sends a `MapLayerUpdate`
+(`Vintagestory.GameContent`) whose `Maplayers` entries carry each map layer's own bytes,
+keyed by the layer's registered code (`"waypoints"` for the player-set-marker layer), and
+that layer's bytes decode the same way the client's own map manager reads them:
+
+```csharp
+// using Vintagestory.API.Util;
+// using Vintagestory.GameContent;
+
+MapLayerUpdate update = Assert.Single(player.Client.Packets<MapLayerUpdate>("worldmap"));
+MapLayerData waypointLayer = Assert.Single(update.Maplayers, l => l.ForMapLayer == "waypoints");
+List<Waypoint> waypoints = SerializerUtil.Deserialize<List<Waypoint>>(waypointLayer.Data);
+```
+
 ### The records
 
 `HighlightedBlock(BlockPos Pos, int Color)`: one highlighted position, dimension included.

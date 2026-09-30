@@ -109,3 +109,38 @@ rather than being folded into the general `Stage` call used for mods-under-test:
   missing source) in `AtlasSetupException`, naming both the source and destination and
   carrying the file system error as the inner exception, so the failure reads as a setup
   problem rather than an opaque host crash.
+
+## Testing two builds of the same mod
+
+A version-compat suite loads a world saved by one build of a mod with a different build, in
+both directions (for example, a world the published release wrote, loaded by the current dev
+build, and back). This runs into a staging trap that has nothing to do with paths: two builds
+of the same mod usually share one assembly identity, since most mods do not bump
+`AssemblyVersion` on every build, and the .NET process binds an assembly identity to a single
+loaded copy for its whole lifetime. Whichever build lands in the staging folder first is what
+every scenario in that process runs against, silently, even a scenario written to exercise
+the other build.
+
+Never `ProjectReference` one build while staging another in the same test project. A
+`ProjectReference` tagged `AtlasMod=true` (above) puts that project's own build output next
+to the test assembly; staging a different build of the same identity alongside it, in the
+same process, does not give a scenario two builds to choose between, it gives every scenario
+whichever one bound first.
+
+The fix is one test project per build direction, not one project with two scenario classes:
+
+- One verifier project per direction, staging only the build under test (the release zip or
+  extracted folder via `[assembly: AtlasMods(...)]`, or the dev build via `ProjectReference`
+  plus `AtlasMod=true`, never both in the same project) and booting against the fixture world
+  the *other* build produced.
+- One builder project per build, an ordinary builder scenario (see [[CLI]], `atlas fixture`)
+  run against that build alone, so its fixture is written before either verifier stages
+  anything.
+
+Four projects in total for a two-way suite: two fixture builders, two verifiers. See
+[[CI Recipes]] for producing each fixture with `atlas fixture` as its own CI step, ahead of
+the verifier that stages the other build.
+
+From 0.15.1, staging a mod whose assembly identity the engine already bound to a different
+file fails the boot with an error naming the mismatch, instead of silently running whichever
+build bound first.
