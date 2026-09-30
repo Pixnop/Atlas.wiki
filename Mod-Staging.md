@@ -155,3 +155,7 @@ assembly the engine bound, or `skipped, ...` with the reason: not a code mod, a 
 engine compiles itself, or no staged dll named like the bound assembly. Source-only and
 content-only mods have no dll to compare, so for them the check does nothing, and the line says
 so.
+
+The line names each mod by the modid in its `modinfo.json`, not by its file or folder name, and
+a plain `dotnet test` run does not show stderr: pass `--logger "console;verbosity=detailed"` or
+read the TRX output to see it.
