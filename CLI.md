@@ -23,6 +23,10 @@ atlas stage bin/Debug/net10.0                                # pre-stage the eng
 atlas --version                                              # print the tool version
 ```
 
+`dotnet tool update -g Pixnop.Atlas.Cli --version <stable>` refuses to go down from a release
+candidate ("lower than existing"). To go back, run `dotnet tool uninstall -g Pixnop.Atlas.Cli`
+and install again.
+
 `run`, `fixture` and `stage` need `VINTAGE_STORY` set to the Vintage Story install
 directory, the one holding `VintagestoryLib.dll` next to `VintagestoryAPI.dll`, same as
 `dotnet test` (see [[Getting Started]]). The variable is validated up front, so a missing

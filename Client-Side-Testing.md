@@ -4,8 +4,9 @@ Since 0.12.0, the client side of a mod is assertable with no client process. A t
 joined with `IWorldSession.JoinPlayer` rides the same in-memory dummy connection the game's own
 singleplayer client uses, and that connection receives every packet a real client would; nothing
 renders them, so the bytes wait in the connection's receive buffer. `ITestPlayer.Client` drains
-that buffer through the engine's own reader (`DummyTcpNetClient.ReadMessage()`) and decodes each
-packet with the engine's own serializer, so a scenario reads block highlights, particles,
+that buffer through the engine's own reader (`DummyTcpNetClient.ReadMessage()`), decodes each
+packet with the engine's own serializer and keeps the highlight, particle, mod-channel and chat
+ones, so a scenario reads block highlights, particles,
 mod-channel packets and chat lines exactly as a client would have received them, and
 `ITestPlayer.Say` sends chat the way a real client's chat box does. What this does not cover:
 nothing renders, so there is no window, no GPU, and no dialog or hotkey to assert on. That is a
@@ -39,9 +40,10 @@ public async Task Overlay_Should_HighlightHotBlocks_When_PlayerStandsNearOne()
 
 ## The surface
 
-`ITestPlayer.Client` is an `IClientObservations`. Every member runs on the game thread, like the
-rest of `ITestPlayer`, and every read first drains and decodes whatever arrived since the
-previous read, then answers.
+`ITestPlayer.Client` is an `IClientObservations`: the subset of what the server sent that Atlas
+decodes (highlights, particles, mod-channel packets, chat lines); every other packet is dropped.
+Every member runs on the game thread, like the rest of `ITestPlayer`, and every read first drains
+and decodes whatever arrived since the previous read, then answers.
 
 | Member | Returns | Notes |
 |---|---|---|
@@ -50,7 +52,7 @@ previous read, then answers.
 | `Packets<T>(string channel)` | `IReadOnlyList<T>` | Every message of type `T` the server sent on the mod network channel `channel`, oldest first, deserialized with the same protobuf serializer the engine uses for channel messages, since the join or the last clear. Channel and message ids are resolved through the server's own channel registry. Throws `ArgumentException` naming what the mod's server side must register when the channel or the type is unknown (before it reads anything, so a call that throws drains nothing). |
 | `Chat()` | `IReadOnlyList<ReceivedChatLine>` | Every chat line the server sent to the player (`SendMessage`, group broadcasts, join announcements, command replies), oldest first, with its chat type and group id. **Cumulative**: everything since the join or the last `Clear()`, not since the last read. |
 | `ChatLines()` | `IReadOnlyList<string>` | A projection of `Chat()` onto just the message text, same order, same clearing semantics. |
-| `Clear()` | `void` | Forgets everything captured so far, undecoded packets included; the next reads only reflect what the server sends from now on. It also empties the connection's receive buffer, the same as a read does. |
+| `Clear()` | `void` | Forgets everything captured so far, undecoded packets included; the next reads only reflect what the server sends from now on. It empties the receive buffer the way a read does: a raw reader that peeks at that buffer never sees what was pending before the call, and a position it saved earlier now points past packets arriving later. Attach such a reader after the last `Clear()` or read. |
 
 Only the TCP stream is captured: messages sent over a UDP mod channel (`RegisterUdpChannel`)
 and the engine's own UDP traffic (entity positions) are not observed.
@@ -146,9 +148,10 @@ channels the client would draw, so the mismatch shows up in the test.
 
 ### Clearing rules
 
-- `Clear()` is explicit and forgets everything captured so far. It also empties the connection's
-  receive buffer, so a raw reader attached to that buffer before the call loses whatever was
-  pending in it.
+- `Clear()` is explicit and forgets everything captured so far. It empties the connection's
+  receive buffer the way a read does, so a raw reader that peeks at that buffer never sees what
+  was pending before the call, and a position it saved earlier now points past packets arriving
+  later. Attach such a reader after the last `Clear()` or read.
 - A `RollbackWorld` restore clears the observations: the world state rewound, so anything
   captured before the rewind would mislead. It does exactly what `Clear()` does, buffer included. Atlas hooks the same `atlas:rollback:restored`
   event-bus moment a cooperating mod uses to resync its own in-memory state (after the SaveGame
@@ -189,9 +192,17 @@ real singleplayer does, and the engine hands every such connection its highest-p
 (`IsSinglePlayerClient`), independent of the server's own configured default role. A test that
 wants to see a privilege refusal downgrades first, with `player.Player.SetRole("suplayer")` for
 the ordinary survival role (`chat`, no server-admin privileges), then restores it the same way.
-That downgrade does not stick: anything that makes the engine re-fetch this player's data
-(granting, denying or revoking a privilege, a `/player` command, a rejoin) puts it straight back
-on the highest-privilege role, silently undoing it.
+That downgrade does not stick: every later call of `GetOrCreateServerPlayerData` for this
+player's uid puts it straight back on the highest-privilege role, silently undoing it. The
+engine makes that call when the player rejoins, when a mod grants, revokes or denies a privilege
+for it through `IPermissionManager`, and in these commands: `/self role`, `/group create` and,
+with this player as the target, `/op`, `/player <name> role`,
+`/player <name> privilege grant|revoke|deny|removedeny`, `/player <name> whitelist add|remove`
+and `/whitelist add|remove` (the latter only once it goes on to change the list). The other
+`/player` subcommands, and a command aimed at another player, leave the role alone. A downgraded
+player reaches the handler of `/self role` (which then reports the restored role) and of
+`/group create`; the rest need `grantrevoke` or `whitelist`, which the stock roles below admin
+lack, so they are refused first and change nothing.
 
 `ITestPlayer.ExecuteCommand(command)` is the third way to run a command, and the one that
 combines what the other two give separately: like `Say`, it runs as this player, privileges,
@@ -244,12 +255,13 @@ between phases of a scenario. `Highlights(slot)` only ever holds the last packet
 because that is all a client holds: a mod that re-sends the slot every tick shows one list, not
 an accumulation, and a mod that sends an empty highlight to clear the slot shows an empty list.
 
-**Each read drains, so timing after a read measures nothing.** Packets are captured
-synchronously with the send: a server call followed by a read on the same tick already sees
-the packet, as long as the engine actually sent it. Putting `World.Ticks(n)` or a `World.Until`
-between the send and the read buys nothing on the observation side; the only reason to wait
-is for the server itself to send the packet in the first place (a mod that reacts on its next
-tick listener, a periodic broadcast, the particle gate below). And once a read has drained
+**Each read drains, so timing after a read measures nothing.** The send enqueues the packet in
+the receive buffer synchronously, so a server call followed by a read on the same tick drains
+and sees it, as long as the engine actually sent it (Atlas captures nothing at send time: it
+decodes at the read). Putting `World.Ticks(n)` or a `World.Until` between the send and the read
+buys nothing on the observation side; the only reason to wait is for the server itself to send
+the packet in the first place (a mod that reacts on its next tick listener, a periodic
+broadcast, the particle gate below). And once a read has drained
 the connection, a second read a few ticks later sees the same lists plus whatever arrived in
 between, never a "settled" version of the first.
 
@@ -263,12 +275,32 @@ notification, join announcements), so the first read after `JoinPlayer` already 
 `Clear()` included, dequeues everything pending on the connection through
 `DummyTcpNetClient.ReadMessage()` and keeps only highlight, particle, mod-channel and chat
 messages. Every other server packet (entity spawns, player groups, and the rest) is decoded and
-dropped. Nothing else can read that buffer once `player.Client` has been read: a helper that
-inspects the same buffer by reflection sees nothing of what arrived before that read, so an
-assertion that a packet is absent passes for the wrong reason. A scenario that has to prove a
-packet never arrived needs a positive control, a case where the same packet is known to arrive,
-and should check that the control passes. Reading entity spawns and the player-group listing
-through `Client` is tracked in [#172](https://github.com/Pixnop/Atlas/issues/172).
+dropped. A second reader of that buffer, such as a helper that peeks at it by reflection, only
+sees what arrived after the last read of `player.Client` (any member, `Clear()` included), and
+any position or count it saved before that read is stale: the queue shrank, so the saved value
+points past packets arriving later and skips them. An assertion there that a packet is absent
+then passes for the wrong reason. A scenario that has to prove a packet never arrived needs a
+positive control, a case where the same packet is known to arrive, and should check that the
+control passes. Reading entity spawns and the player-group listing through `Client` is tracked
+in [#172](https://github.com/Pixnop/Atlas/issues/172).
+
+A suite that has to keep a raw reader until those observations exist reads in this order: the
+raw peek first, `player.Client` last, and the peek attached (its position saved) after the last
+`Clear()` or read, so it starts from a buffer that has just been emptied. `RawPending` below
+stands for the suite's own reflection helper, a snapshot of the receive queue that dequeues
+nothing:
+
+```csharp
+player.Client.Clear();                      // or any read: the buffer is empty from here
+int from = RawPending(player).Count;        // attach: save the position after the last Clear or read
+await ExerciseTheMod(player);               // the server sends
+var raw = RawPending(player).Skip(from);    // peek first: every packet since the attach, of any kind
+var chat = player.Client.ChatLines();       // read last: drains, and drops what it does not keep
+// the read emptied the buffer again: attach anew (from = Count) before the next phase
+```
+
+Peeking after `player.Client` has been read in the same phase would see an empty buffer, and a
+`from` saved before that read would skip the packets that arrive next.
 
 **Particles only flow once the player's chunk streams.** The engine only sends a spawn to
 playing clients that were already sent the chunk at the spawn position, and chunk streaming to
