@@ -202,11 +202,13 @@ and `/whitelist add|remove` (the latter only once it goes on to change the list)
 that set a role, `/op` (which names `admin`) and `/player <name> role <code>`, fetch first and
 then assign the role they name, as `SetRole` itself does, so they end on that role: run from the
 console, `/player <name> role suplayer` is another way to downgrade. Only the query form
-`/player <name> role`, with no role, and a change the engine refuses (the restored role is the
-one named, or the caller targets itself) leave the player on the highest-privilege role.
-`/player <name> wipedata` does not fetch, but it deletes the player's record, which the next
-call rebuilds on the highest-privilege role. The other `/player` subcommands, and a command
-aimed at another player, leave the role alone. A downgraded player reaches the handler of
+`/player <name> role`, with no role, and a change the engine refuses (for example the restored
+role is the one named, the caller targets itself, or a player caller's own role is too low for
+the change) leave the player on the highest-privilege role. `/player <name> wipedata` does not
+fetch, but it drops the record the live player still holds: the player keeps its current role
+until it rejoins, and any later fetch, `SetRole` included, creates and changes a new record the
+live player does not read. The other `/player` subcommands, and a command aimed at another
+player, leave the role alone. A downgraded player reaches the handler of
 `/self role` (which then reports the restored role) and of `/group create`; the rest need
 `grantrevoke` or `whitelist`, which the stock roles below admin lack, so they are refused first
 and change nothing.
