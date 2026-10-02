@@ -44,8 +44,8 @@ It is the engine's own `tickTimeTotal / ticksTotal`, over the passes of your win
 adds each pass's busy time to a running `tickTimeTotal` and counts the pass in `ticksTotal`, and
 the samples `MeasureTicks` reads are those same values, so over the same passes `TotalMs` is the
 growth of `tickTimeTotal` and `Passes` is the growth of `ticksTotal`. The difference is the
-window. The engine restarts both from zero every two seconds, so reading them directly gives the
-mean of whatever fell in the current two-second bucket. `MeanMs` covers exactly the ticks you
+window. Every two seconds the engine moves to a fresh bucket and zeroes both, so reading them directly
+gives the mean of whatever fell in the current two-second bucket. `MeanMs` covers exactly the ticks you
 asked for. A suite that read those counters by reflection can read `MeanMs` instead.
 
 Like every stat here, the mean sees only what happens inside the server pass on the game thread,
