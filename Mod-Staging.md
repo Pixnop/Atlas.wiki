@@ -140,6 +140,9 @@ that needs one of the mods on its own, relative to the test assembly like every 
 [AtlasWorld(ExcludeAssemblyMods = true, Mods = new[] { "atlas-mods/MyMod" })]
 ```
 
+The project stays tagged: the tag is what assembles the folder. With `ExcludeAssemblyMods = true`
+the class stages only the paths it lists, so the mod is staged once.
+
 Two tagged folder mods with the same assembly name would share one staged folder. That is the
 same merge, so the build fails with `ATLAS002`, naming the assembly name and the project files
 that share it. Give each mod project its own `AssemblyName`.
@@ -163,9 +166,10 @@ that share it. Give each mod project its own `AssemblyName`.
   deleted. Leaving it in place also works: it uses the same layout, runs after this target and
   writes the same manifest lines, and its copy of the mod's dll and `modinfo.json` lands in a
   folder this target has already filled with the rest of the build output and the project's
-  `assets/`. Manifold's own scenario suite, 102 scenarios, passes both ways. A hand-written target
-  that copies `modinfo.json` from the build output fails for a mod that keeps it at the project
-  root only, which this target handles.
+  `assets/`. Manifold's own scenario suite (118 scenarios when 0.16 was tested, on 1.22.3 and
+  1.22.7) passes both ways, with its five hand-written targets kept and with them deleted. A
+  hand-written target that copies `modinfo.json` from the build output fails for a mod that keeps
+  it at the project root only, which this target handles.
 - A mod listed twice, by its build output in `[assembly: AtlasMods(...)]` and as a tagged
   `ProjectReference`, is staged under two names (`net10.0` and `atlas-mods/<name>`), which are two
   copies of one mod id. The game logs `Multiple mods share the mod ID` and loads only one, which
@@ -349,7 +353,8 @@ Since 0.16.0 the line names the scenario class whose boot it is, the same fully 
 the isolation summary line uses, and a verified line gives the path of the assembly the engine
 bound. With the default layout that is the copy a `ProjectReference` put next to the test
 assembly, not the staged copy of it, which is what tells a run that bound the build you meant
-from one that did not. A host that no class owns, such as one booted by a test of Atlas itself,
+from one that did not. So `verified` means the staged dll and the bound assembly are the same
+build (the same MVID), not that the staged file is the one the runtime loaded. A host that no class owns, such as one booted by a test of Atlas itself,
 prints the line without the class.
 
 The line names each mod by the modid in its `modinfo.json`, not by its file or folder name, and

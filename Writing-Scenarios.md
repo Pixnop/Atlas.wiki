@@ -979,7 +979,9 @@ Things to know:
 - **It sees a move the pass it happens in.** An engine teleport of a creature was seen one pass
   after the engine's callback (measured on 1.22.3), where `EntitiesIn` lists the entity in its new
   chunk only once the engine's once-a-second pass has re-indexed it (25 passes in the same
-  measurement).
+  measurement). A mod that registers the entity itself when it moves it, through the engine's
+  `UpdateEntityChunk` as Manifold does, has no such lag: `EntitiesIn` answers right after
+  `WaitForPosition`.
 - **The position is read after the pass's own physics step**, so it is the exact landing spot
   only for an entity that is grounded or settled: a creature that lands on water or falls on
   arrival has already moved on when the tick is observed. Test for the dimension or a distance,

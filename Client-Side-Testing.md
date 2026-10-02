@@ -535,8 +535,12 @@ it means for a scenario:
   (reported at 140 blocks, not at 170 and beyond): the server unloads that client's chunks with a
   packet Atlas does not decode, and a real client drops the entities in them. `KnowsEntity` keeps
   answering true for them. Move the entity, not the observer, when a scenario needs a departure.
-- **A dimension change is not a departure:** the engine tracks entities by their coordinates,
-  whatever their dimension.
+- **A dimension change alone is not a departure:** the engine tracks entities by their
+  coordinates, whatever their dimension. A transit that also moves the entity far away is one.
+  Manifold's suite saw a witness receive a departure with the reason `OutOfRange` when a player
+  walked into a dimension whose arrival point is hundreds of thousands of blocks from where she
+  stood, then a new arrival when she came back: the client is told about the jump in coordinates,
+  not about the dimension.
 - **A player who disconnects** departs for the clients that track his entity, and every client
   also gets the `PlayerData()` departure, which says the player left, not that an entity is gone.
 - **A fork that hides an entity from one client** (Stratum's `/vanish`) sends the same packet,
