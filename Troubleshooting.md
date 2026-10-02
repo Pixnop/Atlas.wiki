@@ -433,6 +433,29 @@ took it for its own socket on that run. Keep fixture ports below 32768; see Port
 a data file in [[Writing Scenarios]]. The mod's error is in the server log
 (`<temp>/atlas/<guid>/Logs/server-main.log`), not in the failing scenarios' output.
 
+## An open connection to cdn.vintagestory.at, and boots without internet
+
+The first time a server boots in a test host process, the engine downloads its mod blocklist,
+`https://cdn.vintagestory.at/api/blockedmods.json` (checked on 1.21.7, 1.22.3 and 1.22.7; the
+server config's `DisableModSafetyCheck` is what skips it, and Atlas leaves it at the engine's
+default). The list is kept in a static, so later boots in the same process (other classes,
+recycles, rollbacks, restarts) do not fetch again.
+
+- **What you see.** `ss -tnp` shows an established TCP connection from the test host to a
+  public address on port 443 (`cdn.vintagestory.at` resolves into BunnyCDN's range). The
+  engine's HTTP client keeps it pooled: in a measured run it opened at the start of the test
+  host and closed after about 75 seconds. It is a plain `GET`, nothing from your tests goes
+  out.
+- **Without internet** (a sandboxed or air-gapped runner), the first boot waits for that
+  request. Each attempt gives up after 10 seconds, three attempts on 1.22 and two on 1.21: on
+  a network that drops packets the first boot took 37 seconds instead of 7 on 1.22.3, and 26
+  instead of 6 on 1.21.7. The engine logs `Could not get blocked mods from api` at `Warning`
+  once per attempt, those entries are in `World.BootDiagnostics`, and a class with
+  `StrictBootDiagnostics = true` fails on them (the first class of the process only, since
+  the later boots do not fetch). Allow the entry on such a machine:
+  `[AtlasAllowBootDiagnostic("^Could not get blocked mods from api", Level = "Warning")]` on
+  the class or the assembly, see [[Boot Diagnostics]].
+
 ## The VS shutdown NRE flake
 
 Vintage Story (confirmed on 1.22.2 and 1.22.3) has a known shutdown flake in the embedded
