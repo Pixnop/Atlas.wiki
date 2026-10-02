@@ -436,6 +436,19 @@ pass for three players on 1.21.7 and 1.22.3, below the millisecond resolution of
 `Client` read made inside the window (in an `Until` predicate, say) decodes on the game thread and
 counts in `AllocatedBytes`, as it always did.
 
+**A scenario that never reads holds only the kinds Atlas decodes.** Atlas takes each test
+player's packets out of the connection's receive buffer on every server pass, whether or not the
+scenario reads, and drops at once every packet of a kind it does not decode: chunks, entity
+positions and attributes, the calendar, and the rest of what a client is sent. The UDP queue that
+every test player of a host shares is emptied on every pass too, and nothing in it is
+observable. What stays is the decoded kinds, as undecoded bytes until a read or a `Clear()`, with
+no cap: highlights, particles, mod-channel packets and chat lines, and the entity, player-data
+and group packets. On vanilla most of it is mod-channel packets of the game's own channels
+(Atlas keeps every channel, because `Packets<T>` can ask for any registered one): one player
+with 100 hens nearby kept about 0.5 MB over 3000 passes, about 100 seconds, roughly 0.4 MB a
+minute, where the same run held 3.6 MB of TCP messages and 17.7 MB of UDP packets before. A long
+scenario that never reads should still call `Clear()` from time to time.
+
 **Particles only flow once the player's chunk streams.** The engine only sends a spawn to
 playing clients that were already sent the chunk at the spawn position, and chunk streaming to
 a freshly joined player settles over the ticks after `JoinPlayer` returns. A scenario that
