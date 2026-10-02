@@ -18,9 +18,39 @@ Assert.True(measured.BusyTime.MedianMs < 5, $"median pass grew to {measured.Busy
 | Member | Meaning |
 |---|---|
 | `Passes` | Engine passes actually sampled (measured, not assumed equal to the requested count). |
-| `BusyTime` | Min/median/p95/max per-pass busy time in milliseconds, excluding the engine's own pacing sleep, the same number the engine's own "Server overloaded" warning is computed from, not a stopwatch wrapped around the pass from outside. |
+| `BusyTime` | Min/median/p95/max per-pass busy time in milliseconds, excluding the engine's own pacing sleep, the same number the engine's own "Server overloaded" warning is computed from, not a stopwatch wrapped around the pass from outside. Since 0.16.0 it also carries `MeanMs` and `TotalMs`, see below. |
 | `WallTime` | The whole wait's wall-clock time, pacing sleep included. |
 | `AllocatedBytes` | Game-thread allocations across the window (`GC.GetAllocatedBytesForCurrentThread`), an exact per-thread count, not a process-wide one. |
+
+## The mean and the total
+
+Since 0.16.0, `BusyTime.TotalMs` is the sum of the per-pass busy times in the window, and
+`BusyTime.MeanMs` is that sum over `Passes`, as a `double`:
+
+```csharp
+TickMeasurement measured = await World.MeasureTicks(200);
+
+Assert.True(measured.BusyTime.MeanMs < 2.5, $"mean pass grew to {measured.BusyTime.MeanMs:F3}ms");
+```
+
+What the mean is, exactly: the mean of the per-pass busy times as the engine measures them, and
+the engine measures each pass in whole milliseconds. So the mean can be fractional (two 1 ms
+passes and one 2 ms pass read 1.333), but it is not a sub-millisecond timing. Every pass is
+floored to a whole millisecond before it is counted, which makes the mean never higher than the
+true mean and less than one millisecond below it. A server whose passes each really cost 1.4 ms
+reads 1.0. `TotalMs` carries the same flooring, up to one millisecond per pass.
+
+It is the engine's own `tickTimeTotal / ticksTotal`, over the passes of your window. The engine
+adds each pass's busy time to a running `tickTimeTotal` and counts the pass in `ticksTotal`, and
+the samples `MeasureTicks` reads are those same values, so over the same passes `TotalMs` is the
+growth of `tickTimeTotal` and `Passes` is the growth of `ticksTotal`. The difference is the
+window. The engine restarts both from zero every two seconds, so reading them directly gives the
+mean of whatever fell in the current two-second bucket. `MeanMs` covers exactly the ticks you
+asked for. A suite that read those counters by reflection can read `MeanMs` instead.
+
+Like every stat here, the mean sees only what happens inside the server pass on the game thread,
+and it moves with the same run-to-run noise as the median and the p95. Use it to trend a cost
+across repeated windows, not to read one window as exact.
 
 ## What it can and cannot see
 
