@@ -173,7 +173,8 @@ jobs:
   gives the test host time to release the last class's server before vstest kills it, which
   otherwise leaves that class's scratch directory behind after a green run. It matters on a
   self-hosted runner that keeps its temp path between jobs; a hosted runner is discarded anyway.
-  See [[Troubleshooting]].
+  It costs 0.6 to 0.8 s at the end of each test project's run (against 0.1 s without it), once per
+  project and not per class. See [[Troubleshooting]].
 - **TRX output**: `--logger "trx;LogFileName=..."` plus `--results-directory` gives every job a
   standard `dotnet test` TRX file, uploaded as a build artifact for later inspection; nothing
   custom is needed for reporting.

@@ -50,6 +50,17 @@ characters, then `and N more, see the log`. A host that logged no error gets the
 A passing scenario prints nothing. The host is shared by a class, so an error an earlier
 scenario of the class caused is listed too.
 
+Three failures print no report or only the log line, as designed:
+
+- A watchdog failure usually prints the log line alone: a scenario that simply ran too long has
+  typically logged no Error.
+- The next scenario of a class whose host was abandoned after a watchdog failure prints no log
+  line at all. It fails at once with `ServerCrashedException` before it reaches a host, so
+  there is nothing to point at beyond the first scenario's own report.
+- A boot refused by the staging check (two mods staged under one name, a second build of an
+  assembly already loaded) leaves the scenario without a host, so it has no log line either: the
+  error itself names what to change.
+
 It rides the scenario's own output, the channel the isolation report uses: the "Standard Output
 Messages" section of a failure in `dotnet test`'s console logger, the per-test output of the TRX,
 the IDE's output pane and `atlas run`. The scratch directory behind the path is kept because the

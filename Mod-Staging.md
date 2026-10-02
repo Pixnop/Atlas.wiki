@@ -357,6 +357,9 @@ from one that did not. So `verified` means the staged dll and the bound assembly
 build (the same MVID), not that the staged file is the one the runtime loaded. A host that no class owns, such as one booted by a test of Atlas itself,
 prints the line without the class.
 
-The line names each mod by the modid in its `modinfo.json`, not by its file or folder name, and
-a plain `dotnet test` run does not show stderr: pass `--logger "console;verbosity=detailed"` or
-read the TRX output to see it.
+The line names each mod by the modid in its `modinfo.json`, not by its file or folder name. Under
+`dotnet test` it shows in two places only, neither of them the default console: with
+`--logger "console;verbosity=detailed"`, and in the TRX, as run-level output (`ResultSummary/Output/StdOut`,
+attached to no test; `--logger "trx;LogFileName=run.trx"` writes the file). A plain
+`dotnet test` prints no such line. `atlas run` writes it to stderr, so it is on the terminal and
+absent from a redirected stdout.

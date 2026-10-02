@@ -68,8 +68,8 @@ since the previous read, then answers.
 | `HasReceivedPlayerData(string playerUid)` | `bool` | Since 0.16. Whether a record for that uid was captured, departures excluded. |
 | `GroupListings()` | `IReadOnlyList<ReceivedGroupListing>` | Since 0.16. Every full player-groups listing, oldest first. One is sent on every join, so the first listing of a player is an empty positive control. A client replaces what it knows with a listing, so only a listing proves a group was dropped. |
 | `GroupUpdates()` | `IReadOnlyList<ReceivedGroupUpdate>` | Since 0.16. Every single-group update: a group created, an invitation or acceptance, a rename. A client only adds or replaces a group on one. |
-| `UnreadPackets` | `int` | Since 0.16. How many packets of the decoded kinds the player holds that no read has decoded yet: parked by the per-pass drain, waiting for a read or a `Clear()`. Reading it drains nothing, decodes nothing and allocates nothing. Zero after a read, a `Clear()` or a restore. See [A scenario that never reads](#usage-notes). |
-| `UnreadBytes` | `long` | Since 0.16. The same packets' serialized size in bytes, as the server sent them. |
+| `UnreadPackets` | `int` | Since 0.16. How many packets of the decoded kinds the player holds that no read has decoded yet: parked by the per-pass drain, waiting for a read or a `Clear()`. Reading it drains nothing, decodes nothing and allocates nothing. Zero after a read, a `Clear()` or a restore, and zero right after `JoinPlayer` too: the join's own packets are counted a pass or two later (see [A scenario that never reads](#usage-notes)). The better proxy for the memory a player holds. |
+| `UnreadBytes` | `long` | Since 0.16. The serialized size, in bytes, of those same packets as the server sent them, and nothing else: the memory they occupy is larger (see [A scenario that never reads](#usage-notes)). |
 | `Clear()` | `void` | Forgets everything captured so far, parked undecoded packets included; the next reads only reflect what the server sends from now on. `Sequence` keeps counting across it. `KnowsEntity` is the one answer it leaves alone. |
 
 `World.CurrentTick` (since 0.16) is the unit of the `Tick` on the new records: the harness tick
@@ -528,7 +528,21 @@ it means for a scenario:
   after, with the entity's own reason (`Death` when it has none, so a despawn asked for with
   another reason reads `Death`), then the tracking pass reports it again as `OutOfRange` up to 7
   passes after, because the despawned id is still in the client's tracked set. Sometimes only the
-  second one arrives. Assert on the entity and on `KnowsEntity`.
+  second one arrives, and on 1.21.7 a probe of four despawns in one pass got only the first.
+  Assert on the entity and on `KnowsEntity`.
+- **What the two senders put on the wire (packet 36).** The engine flushes the despawn queue in
+  its 100 ms update whenever it holds something, and every connected client then gets one
+  packet: the queued entities that client tracks. So the packet has no ids (6 bytes, and no
+  record) for a client that tracked none of them, and 6 bytes of header plus 6 per entity id for
+  one that did: 12 bytes for one entity, 30 for four, measured on 1.21.7 and 1.22.3 (an id is a
+  varint, so a large one costs more). Despawns of the same flush share the packet. The tracking
+  pass sends a client that tracked the entity a packet of its own for the ids it no longer
+  finds in range, never empty. So one despawn pass parks, for a client that tracked the entity,
+  usually two packets with its id (12 bytes each for one entity), and for a client that did
+  not, one empty 6-byte packet. It is not "a 6-byte empty packet each time any entity
+  despawns". A despawn anywhere in the world flushes a packet to every client, so a client that
+  tracked the entity can also be sent an empty packet for a despawn it did not track (a 1.21.7
+  probe saw one next to the 30 bytes of four hens).
 - **An entity that moves out of the client's range** (a player teleported far away) is reported
   as `OutOfRange` in the same pass.
 - **A client that moves away from an entity is not told it is gone,** from about 150 blocks on
@@ -552,8 +566,8 @@ it means for a scenario:
   them; ask `KnowsEntity`. The same "never received" caveat as for arrivals applies right after the
   restore.
 - An absence of departures needs a window and a positive control like an absence of arrivals: a
-  departure is not instantaneous, and the engine also sends every client an empty despawn packet
-  whenever any entity despawns, which produces no record.
+  departure is not instantaneous, and the empty packet a client that tracked nothing gets (above)
+  produces no record, so a packet of kind 36 in `UnreadPackets` is not a departure.
 
 ## Usage notes
 
@@ -620,20 +634,51 @@ every test player of a host shares is emptied on every pass too, and nothing in 
 observable. What stays is the decoded kinds, as undecoded bytes until a read or a `Clear()`, with
 no cap: highlights, particles, mod-channel packets and chat lines, and the entity (arrivals and
 despawns), player-data and group packets. On vanilla most of it is mod-channel packets of the game's own channels
-(Atlas keeps every channel, because `Packets<T>` can ask for any registered one): one player
-with 100 hens nearby kept about 0.5 MB over 3000 passes, about 100 seconds, roughly 0.4 MB a
-minute, where the same run held 3.6 MB of TCP messages and 17.7 MB of UDP packets before. A long
-scenario that never reads should still call `Clear()` from time to time, and can assert the bound
-it relies on: `UnreadPackets` and `UnreadBytes` count what the player holds that no read has
-decoded (the parked, undecoded packets; the lists a read has already decoded are not counted), and
-reading them drains nothing, decodes nothing and allocates nothing.
+(Atlas keeps every channel, because `Packets<T>` can ask for any registered one), about one per
+pass while animated entities are near the player. How much that adds up to depends on how many
+entities are near and how many of them animate, and on the mods that send on a channel of their
+own, so it is a figure for your scene, not for Atlas. Measured, one player that never reads, 100
+hens near the spawn, 1,800 passes (about 60 seconds): 1.22.3 parked 1,643 packets, 44 bytes each,
+72 KB a minute of `UnreadBytes`; 1.21.7 parked 1,109 packets, 40 bytes each, 44 KB a minute.
+Pulse's scene, 123 entities near and a mod channel of its own, measured 47 bytes per packet and
+77 KB a minute on 1.22.7. For scale: a 3,000 pass run with 100 hens held 3.6 MB of TCP messages
+and 17.7 MB of UDP packets before Atlas dropped what it does not decode, and 0.5 MB of messages
+after, of which 0.28 MB is the join's one-off share, so that 0.5 MB is not a rate.
+
+**The counters read 0 right after `JoinPlayer`.** The join's own packets (the entity list,
+player data, the group listing, the welcome line and the engine's mod-channel packets) reach the
+player after `JoinPlayer` returns and are parked by the passes that follow: in a world without
+mods, 0 packets right after the join and after one tick, then 21 to 22 packets and 264 to 277 KB
+at the second tick (1.21.7 and 1.22.3); in Pulse's scene 26 packets and 279 KB one tick after,
+one of them a single mod-channel packet of 247 KB. So `Assert.Equal(0, player.Client.UnreadPackets)`
+right after the join passes for the wrong reason, and a player that never reads holds about
+0.28 MB from its first ticks on. Wait a few ticks and `Clear()` before you open a window.
+
+**`UnreadBytes` is not the memory.** It is the serialized size of the unread packets, nothing
+else. Each parked packet also holds the engine's message object and its array header (about 75
+bytes, whatever the packet's size) and a 16 byte slot in the list, which doubles at powers of two
+and so grows in steps no byte counter shows. Measured on 1.22.3, `Clear()` freed 96 bytes of heap
+per packet for 19 byte chat lines, 145 for 69 byte ones and 386 for 311 byte ones; Pulse's scene,
+with 47 byte packets, freed 121 (about 2.6 times the serialized size, with one player or three,
+and 0.19 MB a minute where `UnreadBytes` said 77 KB). That is one scene's ratio and not a
+promise: it falls as packets grow. When you want to bound the memory, bound `UnreadPackets`.
+
+A long scenario that never reads should still call `Clear()` from time to time, and can assert
+the bound it relies on: `UnreadPackets` and `UnreadBytes` count what the player holds that no
+read has decoded (the parked, undecoded packets; the lists a read has already decoded are not
+counted), and reading them drains nothing, decodes nothing and allocates nothing. Size the bound
+for your scene from a run of your own, and leave room for the join's 0.28 MB:
 
 ```csharp
 await World.Ticks(1000);                         // nothing reads player.Client in the meantime
-Assert.True(player.Client.UnreadBytes < 1_000_000, $"{player.Client.UnreadPackets} packets held");
+// The bound is yours: measure your scene first. The join alone is about 25 packets.
+Assert.True(player.Client.UnreadPackets < 2_000, $"{player.Client.UnreadBytes} bytes held");
 player.Client.Clear();
 Assert.Equal(0, player.Client.UnreadPackets);
 ```
+
+A fixed `UnreadBytes < 1_000_000` is not a safe example: with Pulse's 77 KB a minute and a join
+of 0.28 to 0.36 MB it would hold for about eight minutes.
 
 **Particles only flow once the player's chunk streams.** The engine only sends a spawn to
 playing clients that were already sent the chunk at the spawn position, and chunk streaming to

@@ -25,8 +25,8 @@ Under `dotnet test`, the last class's host is released when the test host proces
 vstest kills that process 100 ms after the session ends. Releasing a host takes about 0.9 s (the
 gap between a scenario's pass line and the process exit, three runs on 1.22.3), so a green run can
 leave that one directory behind, from about a megabyte (a flat world, one small mod) to several.
-It is one directory per run, not one per class, and it is not a failure: the class passed and
-nothing in it is evidence.
+It is one directory per test project's run (each test project has its own test host), not one
+per class, and it is not a failure: the class passed and nothing in it is evidence.
 
 Set `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT` to the number of milliseconds vstest should wait for the
 test host to exit before killing it, for example `30000`:
@@ -37,10 +37,18 @@ VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=30000 dotnet test
 
 Measured on a sample project, three runs of `dotnet test` with a temp directory of their own left
 one directory each without the variable and none with it. Atlas's own CI sets it, and
-`ScratchHygieneTests` pins the result. `atlas run`, `atlas run --parallel` and `atlas fixture`
-exit through the normal path and do not need it: from 0.16.0 the workers of a parallel run and
-the `fixture` command sweep the host they harvested when they exit, a failed class keeping its
-directory as before.
+`ScratchHygieneTests` pins the result.
+
+The variable has a cost, paid once per test project at the end of its run: vstest waits for that
+project's test host to exit instead of killing it after 100 ms. Pulse measured the wait, from the
+TRX timings of its test projects on 1.22.7, at 0.6 to 0.8 s with the variable against 0.1 s
+without, which agrees with the 0.9 s above. It is per test project, not per class: the hosts of
+earlier classes are released between classes whether the variable is set or not, so a suite of
+many classes in one project pays it once.
+
+`atlas run`, `atlas run --parallel` and `atlas fixture` exit through the normal path and do not
+need the variable: from 0.16.0 the workers of a parallel run and the `fixture` command sweep the
+host they harvested when they exit, a failed class keeping its directory as before.
 
 On CI the directory dies with the runner, so upload it as an artifact when a job fails; see
 [[CI Recipes]] for the step Atlas's own workflow uses.
@@ -420,7 +428,17 @@ before ever calling the engine's `Stop`.
 
 A watchdog timeout on a scenario that is simply long (it waits for thousands of ticks) means
 the 60-second default is too small, not that the server is stuck: raise `TimeoutMs`, see Long
-scenarios in [[Writing Scenarios]].
+scenarios in [[Writing Scenarios]]. The exception's message says so: it gives the value in force
+and names `TimeoutMs` on `[AtlasScenario]` and `[AtlasTheory]`. `World.Until` keeps its own bound
+in ticks (`timeoutTicks`, 600 by default, about 20 seconds) whatever `TimeoutMs` says, so a scenario
+that waits on a long `Until` fails with `Until predicate still false after 600 ticks` long
+before its watchdog.
+
+The watchdog failure is reported with the time the scenario ran, about `TimeoutMs`, since 0.16.0.
+Earlier builds, the 0.16.0 pre-releases included, reported 1 ms in the console and the TRX
+although the scenario ran for its whole limit, because xUnit records a duration of 0 for a test
+whose invocation threw and the VSTest adapter shows 0 as 1 ms. The scenario that fails at once
+through the abandoned host after it really takes no time and does read 1 ms.
 
 ## A mod fails to bind its port, on some runs only
 

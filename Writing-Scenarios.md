@@ -283,9 +283,16 @@ restart that `FreshWorld`, `RollbackWorld` or `RestartWorld` asks for, run befor
 A tick takes about 33 ms at the engine's default pacing (150 ticks took 5.0 seconds on
 1.22.3), so 60 seconds is roughly 1,800 ticks: `await World.Ticks(2400)` alone outlasts the
 default. When the watchdog fires, the scenario fails with `ScenarioTimeoutException: Scenario
-exceeded its 60000 ms watchdog` and the class host is marked dead (see Time model above).
-`World.Until` has its own bound in ticks, 600 by default (about 20 seconds), which
-`TimeoutMs` does not change: pass a larger `timeoutTicks` too.
+exceeded its 60000 ms watchdog.` followed by the sentence that names the limit (the `TimeoutMs`
+of its `[AtlasScenario]` or `[AtlasTheory]`, the value in force being the number in the first
+sentence) and the class host is marked dead (see Time model above). The failure is reported
+with the time the scenario ran, about `TimeoutMs`: since 0.16.0 the console and the TRX show
+60 s, where earlier builds, the 0.16.0 pre-releases included, showed 1 ms (xUnit records 0 for a
+run that threw, and the VSTest adapter turns 0 into 1 ms). The next scenario of the class fails
+at once through the abandoned host, which really takes no time, and reads 1 ms.
+`World.Until` has its own bound in ticks, 600 by default (about 20 seconds, a
+`ScenarioTimeoutException: Until predicate still false after 600 ticks`), which `TimeoutMs`
+does not change whatever it says: pass a larger `timeoutTicks` too.
 
 **Expect silence.** At the default verbosity `dotnet test` prints nothing while a scenario
 runs, and nothing at all for a passing one until the summary at the end of the run. The
@@ -784,6 +791,18 @@ dimension-correct as long as both corners of the box carry that same dimension.
 Full custom-dimension end-to-end coverage (spawning a second dimension and asserting queries
 stay isolated to it) is out of scope here: it requires a dimension-creating mod, and is
 validated when a real consumer (Manifold) adopts this surface.
+
+Two engine behaviors to know when a scenario puts a player in a custom dimension, both found by
+Chart's probe on 0.16.0-rc.2 (the second also read in the engine):
+
+- **The engine's ring follows the player's coordinates, not their dimension.** While a player
+  stands in a custom dimension, the ring of chunk columns the engine requests and loads around
+  them is made of overworld columns. A scenario that counts loaded columns, or the chunk
+  packets a player was sent, sees the overworld ones too.
+- **A forced send of a dimension's columns sends no map chunk.** `ForceSendChunkColumn(player,
+  cx, cz, dimension)` only queues that column's chunks for the client; it never queues the
+  column's map chunk, so the client gets chunk data without a map chunk it does not already
+  hold.
 
 ## Command results
 
