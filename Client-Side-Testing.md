@@ -425,11 +425,6 @@ decoded when a scenario reads. If one cannot be decoded, the read throws a singl
 original exception inside, after decoding everything else. The failed packet is dropped, so the
 next read succeeds.
 
-**Undecoded packets are kept until a read or a `Clear()`.** There is no cap, as there was none
-on the engine's own queue: a join leaves about 2 MB parked, and a window of 300 passes with three
-players streaming chunks about 5 to 6 MB. A long scenario that streams a lot to a player and
-never reads it should call `Clear()` from time to time.
-
 **`MeasureTicks` includes the drain.** The listener runs inside the server pass, so it is inside
 a `MeasureTicks` window: it only dequeues, measured at about 1 microsecond and under 0.25 KB per
 pass for three players on 1.21.7 and 1.22.3, below the millisecond resolution of `BusyTime`. A
