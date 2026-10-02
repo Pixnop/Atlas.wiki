@@ -145,8 +145,10 @@ back.
   host down gracefully and boots a replacement against the save the shutdown persisted. See
   [[Writing Scenarios]] for what each one covers.
 - Cross-class isolation is total: fresh server, fresh world, fresh scratch path every time. A
-  class that ended green has its scratch directory swept at teardown; a red one keeps it, for
-  the `server-main.log` inside. See [[Troubleshooting]].
+  class that ended green has its scratch directory swept when its host is released (at the next
+  hand-off, or at process exit for the last class); a red one keeps it, for the
+  `server-main.log` inside. A host built outside the registry sweeps its own scratch at a clean
+  dispose. See [[Troubleshooting]], including the note on `dotnet test` and the last class.
 
 ## Crash and watchdog error paths
 

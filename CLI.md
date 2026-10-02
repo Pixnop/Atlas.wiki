@@ -158,6 +158,8 @@ How the command behaves:
   it is a usage error, exit 2).
 - A failing builder writes nothing and exits 1, so a broken builder can never silently
   produce a half-built fixture.
+- From 0.16.0 the builder host's scratch directory is deleted when the command exits, after
+  the save has been copied to `--out`. A failed builder keeps it, with its `server-main.log`.
 
 Exit codes: 0 with the fixture written; 1 when the builder failed or left no save (no
 fixture is written then); 2 on usage errors.

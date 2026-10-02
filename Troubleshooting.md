@@ -10,11 +10,36 @@ Linux). Atlas names the directory in its failure messages. Everything Atlas cann
 from outside lives in that log: the engine's stop reason, the failing thread's stack, the mod
 loader's own report.
 
-Since 0.9.1 the directory is swept at teardown, but only when nothing argues for keeping it:
-no scenario of the owning class failed, the host did not crash, and its game thread joined
-within the teardown bound. Anything red keeps its scratch untouched, which is the point, since
-that log is the post-mortem trail the failure messages point at. Set `ATLAS_KEEP_SCRATCH=1` to
-keep every scratch directory, green ones included, while debugging.
+Since 0.9.1 the directory is swept when the host is released, but only when nothing argues for
+keeping it: no scenario of the owning class failed, the host did not crash, and its game thread
+joined within the teardown bound. A host is released when the next class takes over the process's
+one live host, and the last one when the process exits. Anything red keeps its scratch
+untouched, which is the point, since that log is the post-mortem trail the failure messages point
+at. Set `ATLAS_KEEP_SCRATCH=1` to keep every scratch directory, green ones included, while
+debugging.
+
+### A green `dotnet test` run that leaves a directory behind
+
+Under `dotnet test`, the last class's host is released when the test host process exits, and
+vstest kills that process 100 ms after the session ends. Releasing a host takes about 0.9 s (the
+gap between a scenario's pass line and the process exit, three runs on 1.22.3), so a green run can
+leave that one directory behind, from about a megabyte (a flat world, one small mod) to several.
+It is one directory per run, not one per class, and it is not a failure: the class passed and
+nothing in it is evidence.
+
+Set `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT` to the number of milliseconds vstest should wait for the
+test host to exit before killing it, for example `30000`:
+
+```sh
+VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=30000 dotnet test
+```
+
+Measured on a sample project, three runs of `dotnet test` with a temp directory of their own left
+one directory each without the variable and none with it. Atlas's own CI sets it, and
+`ScratchHygieneTests` pins the result. `atlas run`, `atlas run --parallel` and `atlas fixture`
+exit through the normal path and do not need it: from 0.16.0 the workers of a parallel run and
+the `fixture` command sweep the host they harvested when they exit, a failed class keeping its
+directory as before.
 
 On CI the directory dies with the runner, so upload it as an artifact when a job fails; see
 [[CI Recipes]] for the step Atlas's own workflow uses.

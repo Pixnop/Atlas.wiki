@@ -120,6 +120,10 @@ jobs:
           echo "VINTAGE_STORY=$DLL_DIR" >> "$GITHUB_ENV"
 
       - name: E2E tests
+        env:
+          # Let the test host release the last class's server before vstest kills it
+          # (100 ms by default); see Troubleshooting.
+          VSTEST_TESTHOST_SHUTDOWN_TIMEOUT: "30000"
         run: |
           dotnet test tests/YourMod.E2E.Tests \
             -c Release \
@@ -165,6 +169,11 @@ jobs:
   `server-main.log` is where the engine wrote the stop reason and the failing stack. Uploading
   it on failure is what makes a red CI run diagnosable without a local repro. See
   [[Troubleshooting]] for the retention rules and `ATLAS_KEEP_SCRATCH`.
+- **Shutdown timeout**: `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=30000` on the `dotnet test` step
+  gives the test host time to release the last class's server before vstest kills it, which
+  otherwise leaves that class's scratch directory behind after a green run. It matters on a
+  self-hosted runner that keeps its temp path between jobs; a hosted runner is discarded anyway.
+  See [[Troubleshooting]].
 - **TRX output**: `--logger "trx;LogFileName=..."` plus `--results-directory` gives every job a
   standard `dotnet test` TRX file, uploaded as a build artifact for later inspection; nothing
   custom is needed for reporting.
