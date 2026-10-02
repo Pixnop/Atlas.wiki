@@ -139,6 +139,8 @@ game thread.
 | `PlaceSchematic(path, origin)` | Action | Places a block schematic with its minimum X/Y/Z corner at `origin`; returns the placed block count. See Schematics below. |
 | `PlaceSchematic(path, origin, mode)` | Action | Same, but placing with `mode` instead of the replace mode stored in the schematic. |
 | `SpawnEntity(entityCode, pos)` | Action | Spawns an entity by asset location code, in `pos`'s dimension. |
+| `PositionOf(entity)` | Query | Since 0.16.0. A copy of the entity's server-side position, dimension included, read the same way on 1.21 and 1.22. See Test players below. |
+| `WaitForPosition(entity, arrived, timeoutTicks = 600)` | Time | Since 0.16.0. `await`; polls `arrived` on the entity's position once per tick and returns the position that satisfied it, throws `ScenarioTimeoutException` on timeout. See Test players below. |
 | `ExecuteCommand(command)` | Action | `await`; runs a server command as the console and returns a `CommandResult`. See Command results below. |
 | `Ticks(count)` | Time | `await`; waits for `count` server ticks. |
 | `Until(predicate, timeoutTicks = 600)` | Time | `await`; polls `predicate` once per tick, throws `ScenarioTimeoutException` on timeout. |
@@ -146,6 +148,7 @@ game thread.
 | `EntitySimulationTicks` | Time | Monotonic count of the embedded server's real entity-simulation ticks. See The tick contract below. |
 | `BootDiagnostics` | Query | Since 0.14.0. Every engine log entry at `Warning` level or above since the boot started. See [[Boot Diagnostics]]. |
 | `MeasureTicks(count)` | Time | Since 0.14.0. `await`; runs `count` ticks while measuring game-thread busy time, wall time and allocations. See [[Measuring Server Cost]]. |
+| `SaveNow()` | Action | Since 0.16.0. `await`; runs the engine's world save and completes once it is written out. See SaveNow below. |
 | `JoinPlayer(name)` | Action | `await`; joins a headless test player. See Test players below. |
 | `StatsOf(entity)` | Query | Read-only stats view over any entity. See Test players below. |
 
@@ -552,6 +555,51 @@ Semantics worth knowing:
   outside the scenario's reported duration, and counted with a running cost total in the
   per-class isolation summary (`2 restart(s) (14.1 s total)`).
 
+### SaveNow: the save path without a restart
+
+Since 0.16.0, `await World.SaveNow()` makes the engine save the world the way its autosave does
+and completes once the save is written out. It reaches a mod's `GameWorldSave` handler (what it
+stores in the SaveGame, what it writes next to it) and the savegame itself without paying for a
+`RestartWorld`: assert on the result in place, and keep the restart scenario for the load half of
+the round trip.
+
+```csharp
+[AtlasScenario]
+public async Task Mod_stores_its_state_when_the_world_saves()
+{
+    await World.SaveNow();
+
+    Assert.NotNull(World.Api.WorldManager.SaveGame.GetData("mymod:state"));
+}
+```
+
+What the call does, in order: it waits until the engine is ready to autosave (no save in
+flight, which covers the engine's own timed autosave and the background half of an earlier
+save), runs `/autosavenow` and requires its completion message, then waits again for the
+background half to finish. When the task completes, every `GameWorldSave` handler has run and the
+savegame blob, the dirty chunks and the map chunks are in the database.
+
+- **Handlers run once, on the game thread, with no tick in between.** The engine runs them
+  inline while the server is suspended. Measured on 1.20.12, 1.21.7, 1.22.3 and 1.22.7: the
+  pass blocks the game thread for 21 to 49 ms.
+- **Nothing is changed around the save.** The timed autosave stays on, the background chunk
+  unloader keeps running, and no chunk is marked for saving that a real autosave would not save.
+  This is deliberately not the capture a `RollbackWorld` scenario performs, which turns both
+  background writers off for the rest of the class and marks the mini-dimension chunks dirty:
+  reusing that would hide the persistence bugs `SaveNow` exists to catch, such as a mod that
+  relies on a chunk it never marked for saving.
+- **It coexists with the isolation modes.** Inside a `RollbackWorld` scenario it saves the
+  polluted world into the database, and the next restore puts the captured world back over it;
+  before a `RestartWorld` scenario the restart's own save follows it.
+- **It can fail.** An `AtlasSetupException` is thrown when the save machinery is still busy
+  after 5000 ticks (about 165 seconds at the default pacing), before or after the save, or when
+  the engine refuses the save: `/autosavenow` reports "not ready" and "backup in progress" as
+  successes with other texts, and the exception quotes the one it got.
+- **The engine announces the save in chat.** Every joined player receives the line "Saving game
+  world....", so it shows in `Client.Chat()` and `Client.ChatLines()`. Call `Client.Clear()`
+  before the save when the scenario then asserts on a player's chat, or the line is part of what
+  it sees. See [[Client-Side Testing]].
+
 ## World fixtures (prebuilt saves)
 
 A scenario class can boot against a prebuilt world instead of a generated one:
@@ -752,6 +800,10 @@ public async Task Player_can_receive_and_carry_an_item()
 }
 ```
 
+A joined test player is on the highest-privilege role, and `JoinPlayer` takes no role: see
+Roles at join in [[Client-Side Testing]] for why, and the `PlayerJoin` recipe that gives an
+observer the lower role from the first packet that depends on it.
+
 `ITestPlayer` members (all run on the game thread):
 
 | Member | Kind | Notes |
@@ -762,7 +814,7 @@ public async Task Player_can_receive_and_carry_an_item()
 | `Position` | Query | Current position as a `BlockPos`. |
 | `Stats` | Query | `IEntityStats` view (see below). |
 | `GiveItem(itemOrBlockCode, quantity = 1)` | Action | Resolves an item or block code and places the stack directly into the active hotbar slot. |
-| `TeleportTo(pos)` | Action | Dimension-aware: calls `EntityPlayer.ChangeDimension` first if `pos.dimension` differs from the player's current dimension, since the engine's own `TeleportTo`/`TeleportToDouble` never read a `BlockPos`'s dimension (the same gotcha `SpawnEntity` works around). |
+| `TeleportTo(pos)` | Action | Dimension-aware: calls `EntityPlayer.ChangeDimension` first if `pos.dimension` differs from the player's current dimension, since the engine's own `TeleportTo`/`TeleportToDouble` never read a `BlockPos`'s dimension (the same gotcha `SpawnEntity` works around). Completes once the engine has the player in the target chunk too, since 0.16.0. See Teleporting and the chunk index below. |
 | `Say(message)` | Action | `await`; sends a chat line the way a real client's chat box does, so a `/command` runs through the server's normal chat path with this player behind it and its reply lands in `Client.ChatLines()`. See [[Client-Side Testing]]. |
 | `ExecuteCommand(command)` | Action | `await`; runs a server command with this player as caller (real role and privileges, position and entity, not the console) and returns a `CommandResult`, skipping the network round trip `Say` takes. See Command results above and [[Client-Side Testing]]. |
 | `Client` | Query | `IClientObservations`: the subset of what the server sent this player that Atlas decodes (block highlights, particles, mod-channel packets, chat lines, and since 0.16 entity arrivals and departures, player data and player-group listings), with no client process; every other packet is dropped as it arrives, without being decoded. See [[Client-Side Testing]]. |
@@ -775,6 +827,88 @@ players - e.g. a creature spawned via `SpawnEntity`:
 | `Health` / `MaxHealth` | Read off the entity's `health` watched-attribute tree. Zero if the entity has no health behavior. |
 | `Saturation` | Read off the `hunger` watched-attribute tree. Zero if the entity has no hunger behavior. |
 | `Attribute<T>(path)` | Generic typed read into the watched-attribute tree by path (e.g. `"hunger/currentsaturation"`, or a top-level key like `"tempStab"`). Returns `null`/`default` if the path does not resolve. |
+
+### Teleporting and the chunk index
+
+`TeleportTo` completes when the position has been applied and the engine has the player in the
+target chunk: `Entity.InChunkIndex3d` is the index of that chunk, and the chunk's entity list
+holds the player, so `EntitiesIn` finds it there. Since 0.16.0 that holds the moment the `await`
+returns, with no wait to add.
+
+It did not before, and the gap is the engine's, not a bug in the mod under test. The engine
+brings an entity's chunk index in line with its position once a second
+(`ServerSystemEntitySimulation.UpdateEvery1000ms`), and `TeleportTo` only moves the position.
+Across a chunk border the index named the old chunk for 20 to 30 ticks (measured on 1.22.3),
+and everything the engine centres on the player's entity chunk read it: random-tick candidates
+around the player, for one, so a block placed right after the teleport got no random ticks
+until the pass ran. A parity suite hit exactly that, on the joins that scattered the player
+onto the far side of a chunk border.
+
+`TeleportTo` now registers the entity in the target chunk itself, through the engine's own
+`IWorldAccessor.UpdateEntityChunk` (the call `EntityPlayer.ChangeDimension` makes), before the
+task completes. It costs one chunk lookup, a list removal and an insertion on the game thread:
+no tick and no wait. Three edges:
+
+- A teleport inside one chunk leaves the index and the chunk's entity list alone, as the
+  engine's own pass does.
+- When no chunk exists at the destination (a position above or below the world, or in a
+  mini-dimension chunk nothing created), the engine has nothing to register the entity in, the
+  index stays as it was and the task completes all the same.
+- `RollbackWorld` has the same gap on the way back, and closes it the same way: the restore
+  moves the joined players to their captured position while the reload discards the chunk
+  objects they were listed in, so it lists them again in the reloaded chunks before the next
+  scenario starts. `JoinPlayer` needs nothing: the engine registers the entity from its final,
+  scattered position when it spawns it, so the returned player's index already matches.
+
+A scenario that moves an entity by itself, through the engine's own `entity.TeleportTo` or by
+writing its position, still gets the engine's once-a-second pass. Wait for the index
+(`await World.Until(() => entity.InChunkIndex3d == chunkIndex)`) or register the entity with
+`World.Api.World.UpdateEntityChunk(entity, chunkIndex)` before relying on anything chunk-centred.
+
+### Reading and waiting on an entity's position
+
+`World.PositionOf(entity)` returns a copy of the entity's server-side position, dimension
+included. Reading `entity.Pos` yourself is not portable: 1.22 turned `Entity.Pos` and
+`Entity.ServerPos` from fields into properties that share one instance, while before that they
+were two instances with `ServerPos` the server-authoritative one, so the same test line is stale
+on one version and does not load on the other. The copy is a snapshot both ways: writing to it
+moves nothing, and the entity moving later does not change it.
+
+`World.WaitForPosition(entity, arrived, timeoutTicks = 600)` is a thin layer over `Until`: it
+polls `arrived` on that read once per tick, returns the position of the first tick where it held,
+and throws `ScenarioTimeoutException` when the bound runs out. A predicate that throws faults the
+task with its exception, as in `Until`. It exists for an entity that something else moves, such
+as the engine's teleport of a creature or a mod re-homing it into another dimension, and the
+predicate is where the dimension can be tested:
+
+```csharp
+Entity chicken = World.SpawnEntity("game:chicken-rooster", World.Spawn.Offset(3, 1, 0));
+await World.Ticks(2);
+
+// Whatever the mod under test does to send the chicken away happens here.
+await World.ExecuteCommand("/mymod rehome chicken");
+
+EntityPos arrival = await World.WaitForPosition(chicken, p => p.Dimension == 1);
+Assert.Equal(1, arrival.Dimension);
+```
+
+Things to know:
+
+- **It follows the reference you hold.** A mod that replaces the entity with a new instance is
+  not followed; find the new one again, for example through `EntitiesIn`.
+- **The first evaluation is on the tick after the call**, never before the method returns, so a
+  position that already satisfies the predicate still costs one tick.
+- **It sees a move the pass it happens in.** An engine teleport of a creature was seen one pass
+  after the engine's callback (measured on 1.22.3), where `EntitiesIn` lists the entity in its new
+  chunk only once the engine's once-a-second pass has re-indexed it (25 passes in the same
+  measurement).
+- **The position is read after the pass's own physics step**, so it is the exact landing spot
+  only for an entity that is grounded or settled: a creature that lands on water or falls on
+  arrival has already moved on when the tick is observed. Test for the dimension or a distance,
+  not for an exact block, when that matters.
+- **There is no `TeleportEntity` in Atlas.** The engine moves a non-player entity within a
+  dimension (`Entity.TeleportTo`) but only a player across dimensions, so a dimension change of
+  another entity belongs to the mod under test, which `WaitForPosition` then waits for.
 
 ### Kicks and IsConnected
 

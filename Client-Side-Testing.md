@@ -276,6 +276,62 @@ player, leave the role alone. A downgraded player reaches the handler of
 `grantrevoke` or `whitelist`, which the stock roles below admin lack, so they are refused first
 and change nothing.
 
+### Roles at join
+
+`JoinPlayer` takes no role, and none can be given to it: the engine puts a dummy-socket player
+back on the highest-privilege role at three points of its own join, all keyed on the
+`IsSinglePlayerClient` check from above. When the player's role record is created
+(`PlayerDataManager.GetOrCreateServerPlayerData`, called as the player object is built), when it
+handles the join request (`HandleRequestJoin`, first thing), and in its own `PlayerJoin` handler,
+which fetches the record again. A record created before the join, or a `SetRole` before it, is
+overwritten by the first of them, so there is no point before the first packets at which a role
+can be fixed. The check cannot be flipped for the join either: the same `IsSinglePlayerClient`
+skips auth, wires the player to the dummy UDP server, exempts it from ping timeouts and lifts the
+view-distance cap, so changing it changes much more than the role. The sequence is the
+same on 1.21.7 and 1.22.7.
+
+What works is lowering the role inside a `PlayerJoin` handler, which the engine runs after all
+three. Everything the server works out from the player's role from then on uses the lower one:
+the privileges it sends the player, the chat lines and broadcasts a later handler addresses to
+it, and whatever a mod filters for it while chunks and entities stream once the player is
+`Playing`. The packets sent before that point (the level, the assets and the player entities)
+are not built from the role by the engine's own code. A privacy scenario that needs an observer
+that was never privileged:
+
+```csharp
+void LowerRole(IServerPlayer joiner)
+{
+    if (joiner.PlayerName == "Observer")
+    {
+        joiner.SetRole("suplayer");
+    }
+}
+
+World.Api.Event.PlayerJoin += LowerRole;
+ITestPlayer observer;
+try
+{
+    observer = await World.JoinPlayer("Observer");
+}
+finally
+{
+    World.Api.Event.PlayerJoin -= LowerRole;
+}
+
+Assert.Equal("suplayer", observer.Player.Role.Code);
+```
+
+Two limits, both the engine's:
+
+- **Order.** Handlers run in subscription order, and the mod under test subscribed its own
+  `PlayerJoin` handler when the server booted, before any scenario could. That handler still
+  sees the joiner as admin. A mod that decides something about the joiner from its role inside
+  its join handler is therefore not tested as a non-privileged join by this recipe, only the
+  things the mod does later are.
+- **It lasts until the engine next fetches the record.** The calls listed above (a privilege
+  grant, revoke or deny for the player, `/op` on it and the rest) put the player back on the
+  highest-privilege role.
+
 `ITestPlayer.ExecuteCommand(command)` is the third way to run a command, and the one that
 combines what the other two give separately: like `Say`, it runs as this player, privileges,
 position and entity included; like `IWorldSession.ExecuteCommand`, it calls the engine's command
@@ -518,6 +574,11 @@ arrived in between, never a "settled" version of the first.
 read, and `Highlights(slot)` keeps each slot's latest state the same way. A scenario that wants
 a window calls `Clear()` first, acts, then reads. The join itself sends chat lines (the welcome
 notification, join announcements), so the first read after `JoinPlayer` already has them.
+
+**`SaveNow()` announces itself in the chat.** The engine broadcasts "Saving game world...." to
+every joined player when a save runs, `World.SaveNow()` included, so the line is in
+`ChatLines()` afterwards. A scenario that asserts on a player's chat around a save calls
+`Clear()` right before it, or counts the line as part of what the player saw.
 
 **The drain is exclusive: a side reader of the receive buffer sees nothing.** Since 0.16 a
 tick listener per test player empties the connection's receive buffer
