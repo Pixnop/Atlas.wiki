@@ -63,11 +63,11 @@ comparing medians or p95s across repeated windows over trusting one window's num
 
 Each joined test player adds a tick listener that only takes its packets out of the connection's
 receive buffer (see [[Client-Side Testing]]). It runs inside the server pass, so it is inside the
-window and is not excluded: measured at about 1 microsecond and under 0.25 KB per pass for three
-players on 1.21.7 and 1.22.3, below `BusyTime`'s millisecond resolution, with no change in the
-median, the p95 or `AllocatedBytes` beyond noise. A read on `player.Client` made inside the
-window (in an `Until` predicate, say) decodes on the game thread and counts in
-`AllocatedBytes`, as it always did.
+window and is not excluded. Measured on 1.21.7 and 1.22.3 with three players, the per-pass
+listener costs about 1 microsecond and allocates under 0.25 KB per pass, below the millisecond
+resolution of `BusyTime`, with no change in its median, its p95 or `AllocatedBytes` beyond noise.
+A read on `player.Client` made inside the window (in an `Until` predicate, say) decodes on the game
+thread and counts in `AllocatedBytes`, as it always did.
 
 ## CI performance baselines
 

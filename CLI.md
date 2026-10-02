@@ -129,6 +129,10 @@ deriving from `AtlasScenarioBase`, whose side effect is building the world: plac
 run commands, seed data. Nothing marks it as special; any scenario can be a builder.
 
 ```csharp
+using System.Threading.Tasks;
+using Atlas.Api;                          // BlockPos.Offset(int, int, int) is Atlas.Api.BlockPosExtensions.Offset
+using Atlas.XUnit;
+
 public class FixtureBuilders : AtlasScenarioBase
 {
     [AtlasScenario]

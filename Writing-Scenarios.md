@@ -150,7 +150,9 @@ game thread.
 | `StatsOf(entity)` | Query | Read-only stats view over any entity. See Test players below. |
 
 Helpers on `BlockPos` (via `BlockPosExtensions`): `Offset(dx, dy, dz)` and `Area(radius)` for
-building positions and areas around a reference point.
+building positions and areas around a reference point. They live in the `Atlas.Api` namespace, so
+a scenario file needs `using Atlas.Api;` (the engine's own `BlockPos.Offset` takes a
+`BlockFacing`, and without the using the three-integer call does not compile).
 
 ## Boot diagnostics
 
@@ -763,7 +765,7 @@ public async Task Player_can_receive_and_carry_an_item()
 | `TeleportTo(pos)` | Action | Dimension-aware: calls `EntityPlayer.ChangeDimension` first if `pos.dimension` differs from the player's current dimension, since the engine's own `TeleportTo`/`TeleportToDouble` never read a `BlockPos`'s dimension (the same gotcha `SpawnEntity` works around). |
 | `Say(message)` | Action | `await`; sends a chat line the way a real client's chat box does, so a `/command` runs through the server's normal chat path with this player behind it and its reply lands in `Client.ChatLines()`. See [[Client-Side Testing]]. |
 | `ExecuteCommand(command)` | Action | `await`; runs a server command with this player as caller (real role and privileges, position and entity, not the console) and returns a `CommandResult`, skipping the network round trip `Say` takes. See Command results above and [[Client-Side Testing]]. |
-| `Client` | Query | `IClientObservations`: the subset of what the server sent this player that Atlas decodes (block highlights, particles, mod-channel packets, chat lines, and since 0.16 entity arrivals, player data and player-group listings), with no client process; every other packet is dropped. See [[Client-Side Testing]]. |
+| `Client` | Query | `IClientObservations`: the subset of what the server sent this player that Atlas decodes (block highlights, particles, mod-channel packets, chat lines, and since 0.16 entity arrivals and departures, player data and player-group listings), with no client process; every other packet is dropped as it arrives, without being decoded. See [[Client-Side Testing]]. |
 
 `IWorldSession.StatsOf(entity)` returns the same `IEntityStats` view for **any** entity, not just
 players - e.g. a creature spawned via `SpawnEntity`:

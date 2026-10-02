@@ -57,7 +57,7 @@ thing. Where a plausible synonym exists and is deliberately not used, it is list
 | **test player** | A headless player joined over an in-memory dummy socket pair, world-present and interactable: `ITestPlayer`, `IWorldSession.JoinPlayer`. | "fake player", "bot", "client" |
 | **join** | Bringing a test player into the world, through to `EnumClientState.Playing`. `JoinPlayer`. | "spawn", which is what an entity does. |
 | **connected** | Whether the server still has that player registered: `ITestPlayer.IsConnected`, false once the server dropped the player. It reports the settled truth, so wait for it with `Until` rather than asserting right after a kick. | "alive", "online" |
-| **client observations** | The subset of what the server sent that player (highlights, particles, mod-channel packets, chat lines, entity arrivals, player data, player-group listings), taken out of its dummy connection on every pass instead of being rendered: `IClientObservations`, `ITestPlayer.Client`. See [[Client-Side Testing]]. | "client state", "the client" |
+| **client observations** | The subset of what the server sent that player (highlights, particles, mod-channel packets, chat lines, entity arrivals and departures, player data, player-group listings), taken out of its dummy connection on every pass instead of being rendered: `IClientObservations`, `ITestPlayer.Client`. See [[Client-Side Testing]]. | "client state", "the client" |
 
 ## Command line
 
