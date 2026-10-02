@@ -64,6 +64,32 @@ a `TargetPath` escaping the data path) fails the boot with `AtlasSetupException`
 offender. `samples/SampleConfigMod` plus `ConfigScenarios` in `samples/Sample.Scenarios`
 demonstrate the end-to-end pattern.
 
+#### Ports frozen in a data file
+
+Files are copied as they are, so a mod whose config names a port has to have it frozen in the
+fixture, and usually in a C# constant next to it. Keep that port **below 32768**, outside the
+operating system's ephemeral range:
+
+| OS | Default ephemeral range | How to read it |
+|---|---|---|
+| Linux | 32768 to 60999 | `cat /proc/sys/net/ipv4/ip_local_port_range` |
+| Windows (Vista and later) | 49152 to 65535 | `netsh int ipv4 show dynamicport tcp` |
+
+The test platform itself takes ephemeral ports on every run: `vstest.console` listens on one
+for the whole run, the test host connects to it from another, and the closed socket lingers in
+TIME_WAIT for about a minute. When one of them lands on the port your fixture froze, the mod
+cannot bind, logs an error at boot, and every scenario of the class fails. It depends on the
+run, so the suite goes red now and then without any change.
+
+A fixed port also forbids two runs of the same suite on one loopback, two CI jobs on one
+runner or a local run next to a watch loop: the second server cannot bind, and the failure is
+not always clean. A suite that read a metrics endpoint on its mod's port reported its second
+run reading the first run's server instead of failing. Run such a suite one at a time.
+
+A placeholder in data files that Atlas would resolve to a free port per host, and expose to
+the scenario, is not implemented. It is tracked in
+[#186](https://github.com/Pixnop/Atlas/issues/186).
+
 ### `[AtlasScenario]` (method level)
 
 Marks an `async Task` method as a scenario, discovered like `[Fact]` and run on the embedded
@@ -75,7 +101,7 @@ server's game thread.
 | `RollbackWorld` | `false` | If true, the class host's world is rolled back to its snapshot before this scenario runs: the same clean-world slot in the lifecycle as `FreshWorld`, but without rebooting the server, roughly 25x faster. See The isolation trilogy below for what a rollback does and does not restore. |
 | `RestartWorld` | `false` | If true, the class host is shut down gracefully (the engine's shutdown persists the world save) and a replacement host boots against that save before this scenario runs: the same world on a genuinely restarted server, for scenarios asserting on what actually persists. See The isolation trilogy below. |
 | `StrictIsolation` | `false` | Rollback only: a degraded rollback fails the scenario with `AtlasIsolationException` instead of silently falling back to a full host recycle. Setting it without `RollbackWorld` is a setup error (nothing else can degrade). |
-| `TimeoutMs` | `60000` | Maximum wall-clock time, in milliseconds, the scenario may run before an off-thread watchdog fails it and marks the class host dead. |
+| `TimeoutMs` | `60000` | Maximum wall-clock time, in milliseconds, the scenario may run before an off-thread watchdog fails it and marks the class host dead. A scenario that waits for long has to raise it: see Long scenarios under Time model. |
 
 The three world flags (`FreshWorld`, `RollbackWorld`, `RestartWorld`) are mutually
 exclusive: setting any two on the same scenario is a setup error, resolved before any boot.
@@ -237,6 +263,58 @@ drifted symbols); the rest of the time model, `Ticks` and `Until` included, is u
 full measured contract (decompiles across 1.20.12, 1.21.7 and 1.22.3 plus the Stratum fork, and
 instrumented live runs) is written up in
 [docs/specs/2026-07-14-tick-contract.md](https://github.com/Pixnop/Atlas/blob/main/docs/specs/2026-07-14-tick-contract.md).
+
+### Long scenarios
+
+A scenario that waits for in-game minutes (a cooldown, a decay cycle, a soak) has to deal with
+a timeout and with a silent terminal.
+
+**Raise the timeout.** `TimeoutMs` defaults to `60000` on both `[AtlasScenario]` and
+`[AtlasTheory]` (per row). There is no assembly-wide setting and no environment variable, so
+each long scenario sets its own:
+
+```csharp
+[AtlasScenario(TimeoutMs = 300_000)]
+public async Task Crop_ripens_over_a_season() { /* ... */ }
+```
+
+The watchdog times the scenario body only: the class's boot, and the recycle, rollback or
+restart that `FreshWorld`, `RollbackWorld` or `RestartWorld` asks for, run before it starts.
+A tick takes about 33 ms at the engine's default pacing (150 ticks took 5.0 seconds on
+1.22.3), so 60 seconds is roughly 1,800 ticks: `await World.Ticks(2400)` alone outlasts the
+default. When the watchdog fires, the scenario fails with `ScenarioTimeoutException: Scenario
+exceeded its 60000 ms watchdog` and the class host is marked dead (see Time model above).
+`World.Until` has its own bound in ticks, 600 by default (about 20 seconds), which
+`TimeoutMs` does not change: pass a larger `timeoutTicks` too.
+
+**Expect silence.** At the default verbosity `dotnet test` prints nothing while a scenario
+runs, and nothing at all for a passing one until the summary at the end of the run. The
+server's own log goes to its log file, not to the terminal. A ten-minute scenario looks like a
+hang.
+
+**Follow progress.** Three things work, in order of reliability:
+
+- Append to a file from the scenario and `tail -f` it. It does not depend on the runner or on
+  the logger, and it survives a test host that gets killed:
+
+  ```csharp
+  File.AppendAllText(progressPath, $"{DateTime.Now:HH:mm:ss} step {i}, tick {World.CurrentTick}\n");
+  ```
+
+- Write to `Console.Error` (or `Console.Out`) and run with `--logger "console;verbosity=normal"`
+  (or `detailed`). The test host's console output then streams as it happens, together with the
+  engine's own log, a couple of hundred lines per class boot. The summary line changes shape
+  at those verbosities: there is no `Passed!` line, so a script that greps for it needs
+  another way to read the result (the TRX, or the exit code).
+- Run the scenario with `atlas run` (see [[CLI]]). It prints a `PASS` or `FAIL` line as each
+  scenario ends, and what the scenario writes to the console streams live. It is no more live
+  than that inside one scenario.
+
+`ITestOutputHelper` is no help for this: xUnit hands what a test wrote to the runner when
+the test ends, so it shows up after the scenario, under the test's result at `detailed`
+verbosity, or after the `PASS` line of `atlas run`. Break a long wait into several
+`Ticks(n)` calls with a progress line between them, since nothing can print from inside one
+`Ticks(2400)`.
 
 ## World lifecycle and isolation
 
@@ -909,6 +987,31 @@ Things to know:
 - **There is no `TeleportEntity` in Atlas.** The engine moves a non-player entity within a
   dimension (`Entity.TeleportTo`) but only a player across dimensions, so a dimension change of
   another entity belongs to the mod under test, which `WaitForPosition` then waits for.
+
+### Teleporting and block callbacks
+
+`TeleportTo` moves the player without the collision pass the server runs for a walking player,
+so a mod's `Block` class sees two different things:
+
+- `OnEntityCollide` **never fires**, wherever the player lands: inside the block, on top of it
+  or beside it. A portal, or any block built on a collision callback, is not triggered by a
+  teleport.
+- `OnEntityInside` **fires on every tick** the player's box overlaps the block, including a
+  block with no collision box. A pressure plate or a zone block built on `OnEntityInside` can
+  be tested today: teleport onto it, `await World.Ticks(n)`, assert that it fired.
+
+Measured with a probe block on 1.21.7, 1.22.3 and 1.22.7, with identical figures: a player
+teleported onto a block with no collision box got one `OnEntityInside` call per tick (10 over
+10 ticks, 20 over 20) and no `OnEntityCollide`. Teleported into a solid block it got the same
+one call per tick and no collision call, and it stays inside, since nothing pushes it out.
+Teleported on top of a solid block, it got neither. Assert "fired" or a lower bound rather
+than an exact count: a server fork that throttles entity ticks by distance can change how
+often the engine makes the call.
+
+A `WalkTo` that moves the player through the server's own collision path, and so fires
+`OnEntityCollide`, is planned and tracked in
+[#169](https://github.com/Pixnop/Atlas/issues/169). Until it ships, a collision-triggered
+block cannot be exercised through Atlas alone.
 
 ### Kicks and IsConnected
 

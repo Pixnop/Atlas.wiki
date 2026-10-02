@@ -27,6 +27,10 @@ atlas --version                                              # print the tool ve
 candidate ("lower than existing"). To go back, run `dotnet tool uninstall -g Pixnop.Atlas.Cli`
 and install again.
 
+`dotnet tool install -g` puts `atlas` in `~/.dotnet/tools`, which is not on the `PATH` of
+non-interactive shells (a CI step, a script): add the folder, or call the tool by its full
+path, to avoid "command not found".
+
 `run`, `fixture` and `stage` need `VINTAGE_STORY` set to the Vintage Story install
 directory, the one holding `VintagestoryLib.dll` next to `VintagestoryAPI.dll`, same as
 `dotnet test` (see [[Getting Started]]). The variable is validated up front, so a missing

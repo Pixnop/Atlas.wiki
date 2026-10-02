@@ -418,6 +418,21 @@ the engine keeps the stop reason and the failing thread's stack only there, so t
 where the diagnosis lives. Atlas's own stop paths are unaffected: they cancel the pump
 before ever calling the engine's `Stop`.
 
+A watchdog timeout on a scenario that is simply long (it waits for thousands of ticks) means
+the 60-second default is too small, not that the server is stuck: raise `TimeoutMs`, see Long
+scenarios in [[Writing Scenarios]].
+
+## A mod fails to bind its port, on some runs only
+
+**Symptom**: every scenario of a class fails, the mod logged an error such as "could not
+bind" at boot, and the same suite is green on the next run. The port is one frozen in a data
+file seeded with `[AtlasDataFiles]`.
+
+**Cause**: the port sits in the operating system's ephemeral range, and the test platform
+took it for its own socket on that run. Keep fixture ports below 32768; see Ports frozen in
+a data file in [[Writing Scenarios]]. The mod's error is in the server log
+(`<temp>/atlas/<guid>/Logs/server-main.log`), not in the failing scenarios' output.
+
 ## The VS shutdown NRE flake
 
 Vintage Story (confirmed on 1.22.2 and 1.22.3) has a known shutdown flake in the embedded
