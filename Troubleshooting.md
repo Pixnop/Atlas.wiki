@@ -299,6 +299,13 @@ Thrown when Atlas cannot prepare the test environment. Common causes:
 - **"Bridge mod did not start"** or a mod loader rejection (bad `modinfo.json`, dependency
   resolution failure): the exception message includes the mod loader's own report, and the
   server's own log has the rest (see Where the server logs are above).
+- **"... but the engine is running another build of its assembly" (since 0.15.1) or "... but
+  the engine refused to load it: an assembly named 'X' is already loaded" (since 0.16.0)**: two
+  builds of one mod identity (same assembly name and version) in one process, and the process
+  binds one copy per identity. In the first the copy a `ProjectReference` put next to the test
+  assembly won; in the second there is no such copy, two classes staged two builds, and the
+  engine refused the one that came second. Give each build a project or a process of its own:
+  see "Testing two builds of the same mod" in [[Mod Staging]].
 - **"VintagestoryAPI.dll was already loaded ... before Atlas's staging preflight could run"**,
   typically on the first run after repointing `VINTAGE_STORY` at a different install. The test
   output carries its own copy of the engine assembly and Atlas re-stages it from whichever

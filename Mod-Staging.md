@@ -330,8 +330,7 @@ The limits:
 
 - It needs the CLI. A plain `dotnet test` runs every class of an assembly in one process, so it
   still collides, and xUnit v2 does not fix the class order, so which class loses varies from run
-  to run. Since 0.16.0 the loser fails with the refusal error instead of a missing mod; before it,
-  a suite that happened to run the right class first passed by luck.
+  to run. Since 0.16.0 the loser fails with the refusal error instead of a missing mod.
 - A class that boots more than one host (`FreshWorld`, a degraded `RollbackWorld`,
   `RestartWorld`) stays on its own build: booting the same build again at another path loads
   fine, since only a different build of the identity is refused.
