@@ -134,8 +134,8 @@ that needs one of the mods on its own, relative to the test assembly like every 
 ```
 
 Two tagged folder mods with the same assembly name would share one staged folder. That is the
-same merge, so the build fails with `ATLAS002` naming both project files. Give each mod project
-its own `AssemblyName`.
+same merge, so the build fails with `ATLAS002`, naming the assembly name and the project files
+that share it. Give each mod project its own `AssemblyName`.
 
 ### What the sugar does not cover
 
@@ -148,7 +148,9 @@ its own `AssemblyName`.
   not been checked.
 - Multi-targeting needs nothing of its own in this target. It runs in each inner pass of the
   test project, resolves the reference to the matching build output (a mod project that
-  multi-targets is fine) and stages under that pass's own `$(TargetDir)`.
+  multi-targets is fine) and stages under that pass's own `$(TargetDir)`. It has been run with
+  `TargetFrameworks` on both the test project and a mod project, each listing one framework,
+  not with two frameworks side by side.
 - A hand-written target that stages each mod under `atlas-mods/<name>` (Manifold had one) can be
   deleted. Leaving it in place is harmless: it uses the same layout, runs after this target and
   writes the same manifest lines, but it only copies the mod's dll and `modinfo.json` into a
