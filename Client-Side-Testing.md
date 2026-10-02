@@ -539,10 +539,9 @@ it means for a scenario:
   pass sends a client that tracked the entity a packet of its own for the ids it no longer
   finds in range, never empty. So one despawn pass parks, for a client that tracked the entity,
   usually two packets with its id (12 bytes each for one entity), and for a client that did
-  not, one empty 6-byte packet. It is not "a 6-byte empty packet each time any entity
-  despawns". A despawn anywhere in the world flushes a packet to every client, so a client that
-  tracked the entity can also be sent an empty packet for a despawn it did not track (a 1.21.7
-  probe saw one next to the 30 bytes of four hens).
+  not, one empty 6-byte packet. A despawn anywhere in the world flushes a packet to every
+  client, so a client that tracked the entity can also be sent an empty packet for a despawn it
+  did not track (a 1.21.7 probe saw one next to the 30 bytes of four hens).
 - **An entity that moves out of the client's range** (a player teleported far away) is reported
   as `OutOfRange` in the same pass.
 - **A client that moves away from an entity is not told it is gone,** from about 150 blocks on
@@ -658,10 +657,11 @@ right after the join passes for the wrong reason, and a player that never reads 
 else. Each parked packet also holds the engine's message object and its array header (about 75
 bytes, whatever the packet's size) and a 16 byte slot in the list, which doubles at powers of two
 and so grows in steps no byte counter shows. Measured on 1.22.3, `Clear()` freed 96 bytes of heap
-per packet for 19 byte chat lines, 145 for 69 byte ones and 386 for 311 byte ones; Pulse's scene,
-with 47 byte packets, freed 121 (about 2.6 times the serialized size, with one player or three,
-and 0.19 MB a minute where `UnreadBytes` said 77 KB). That is one scene's ratio and not a
-promise: it falls as packets grow. When you want to bound the memory, bound `UnreadPackets`.
+per packet for 19 byte chat lines, 145 for 69 byte ones and 383 for 311 byte ones (4,000 parked
+packets each); Pulse's scene, with 47 byte packets, freed 121 (about 2.6 times the serialized
+size, with one player or three, and 0.19 MB a minute where `UnreadBytes` said 77 KB). That is one
+scene's ratio and not a promise: it falls as packets grow. When you want to bound the memory,
+bound `UnreadPackets`.
 
 A long scenario that never reads should still call `Clear()` from time to time, and can assert
 the bound it relies on: `UnreadPackets` and `UnreadBytes` count what the player holds that no
