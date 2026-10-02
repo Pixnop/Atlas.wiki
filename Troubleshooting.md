@@ -262,7 +262,10 @@ Thrown when Atlas cannot prepare the test environment. Common causes:
   Give each mod a folder of its own name, or reference the projects with `AtlasMod` and let the
   build stage each under its assembly name. See [[Mod Staging]], "One staging name per mod".
   The build-time counterpart, `ATLAS002`, is two `AtlasMod` references that share an assembly
-  name.
+  name. One mod listed twice, by its build output in `AtlasMods` and as a tagged reference, is
+  not an error: the two copies get two names, and the game logs "Multiple mods share the mod ID"
+  and loads one of them, which can be the one without the project's `assets/`. Keep the tag and
+  drop the path.
 - **Bridge staging copy failure.** `ModStager.StageBridge` wraps any file system failure
   (locked file, permissions, missing source) copying `AtlasBridge.dll` into the scratch mods
   folder, naming both the source and destination paths and carrying the underlying file

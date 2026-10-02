@@ -35,7 +35,7 @@ If a path does not resolve to an existing folder, `.zip`, or `.dll`, `ModStager.
 A mod is staged under the last segment of its path: `bin/Debug/net10.0` is staged as
 `net10.0`, `mods/MyMod.dll` as `MyMod.dll`. Two different sources with the same name used to be
 copied over each other into one folder, and the game then found two dlls with a `ModSystem` in
-it and refused both with an error that said nothing about staging. Since 0.16.0, `Stage` checks
+it and refused both with an error that said nothing about staging. Since 0.16.0, Atlas checks
 every name before it copies anything and throws `AtlasSetupException` naming the colliding name
 and both source paths:
 
@@ -109,7 +109,8 @@ The target assembles each folder mod as `$(TargetDir)atlas-mods/<name>/`, where 
 referenced project's assembly name (its dll file name without the extension), and the manifest
 lists that folder. Two layers go in, in this order:
 
-1. The referenced project's whole build output, subfolders included.
+1. The referenced project's whole build output, subfolders included, without the `dll`, `pdb` and
+   `xml` files of the other tagged mods (see below).
 2. The project folder's `assets/` folder and its `modinfo.json`, copied over the first layer.
 
 **The project wins.** When a file exists in both layers, the project folder's copy is the one
@@ -122,6 +123,12 @@ live elsewhere in the repository are not found.
 The folder is deleted and rebuilt on every build, so a file removed from the project does not
 linger in the staged copy. The first layer is what the sugar staged before 0.16.0, the build
 output folder itself.
+
+A mod built on another tagged mod, with a plain `ProjectReference` and no `Private="false"`, has
+the other mod's dll in its build output. The other mod is staged as a mod of its own, and two mod
+dlls in one folder make the game refuse the folder, so the first layer leaves out the top-level
+`dll`, `pdb` and `xml` files named after any other tagged reference. A dependency that is not
+tagged, a plain library, stays in the output and is staged with the mod.
 
 Naming the folder after the assembly is what keeps two mods apart. Every mod project builds into
 a folder with the same name (`net10.0`), so staging the build outputs themselves merged them into
@@ -148,14 +155,25 @@ that share it. Give each mod project its own `AssemblyName`.
   not been checked.
 - Multi-targeting needs nothing of its own in this target. It runs in each inner pass of the
   test project, resolves the reference to the matching build output (a mod project that
-  multi-targets is fine) and stages under that pass's own `$(TargetDir)`. It has been run with
-  `TargetFrameworks` on both the test project and a mod project, each listing one framework,
-  not with two frameworks side by side.
+  multi-targets is fine) and stages under that pass's own `$(TargetDir)`. It has been run on
+  throwaway projects with a mod project building `net8.0` and `net10.0`, and with a test project
+  listing two frameworks: each inner pass staged the mod from the output its framework resolves
+  to, under its own output folder.
 - A hand-written target that stages each mod under `atlas-mods/<name>` (Manifold had one) can be
-  deleted. Leaving it in place is harmless: it uses the same layout, runs after this target and
-  writes the same manifest lines, but it only copies the mod's dll and `modinfo.json` into a
+  deleted. Leaving it in place also works: it uses the same layout, runs after this target and
+  writes the same manifest lines, and its copy of the mod's dll and `modinfo.json` lands in a
   folder this target has already filled with the rest of the build output and the project's
-  `assets/`.
+  `assets/`. Manifold's own scenario suite, 102 scenarios, passes both ways. A hand-written target
+  that copies `modinfo.json` from the build output fails for a mod that keeps it at the project
+  root only, which this target handles.
+- A mod listed twice, by its build output in `[assembly: AtlasMods(...)]` and as a tagged
+  `ProjectReference`, is staged under two names (`net10.0` and `atlas-mods/<name>`), which are two
+  copies of one mod id. The game logs `Multiple mods share the mod ID` and loads only one, which
+  can be the raw build output without the project's `assets/`. Reach each mod one way.
+- The folder of a reference that is no longer tagged, or whose assembly name changed, is not
+  removed: only the folders of the currently tagged references are rebuilt. The manifest does not
+  list it, so it is not staged, but a path to it in `[AtlasWorld(Mods = ...)]` keeps resolving to
+  the old content until you delete `atlas-mods/<name>` or the output folder.
 
 ### Ordering: attribute paths, then manifest paths
 
@@ -173,9 +191,9 @@ If no `ProjectReference` carries `AtlasMod=true` in the current build (for examp
 removing the metadata), any leftover manifest from a previous build is deleted rather than left
 behind with outdated content. This always-run write/delete pair is
 deliberate: with no `Inputs`/`Outputs` declared on the target, there is no up-to-date skip, so
-the stale-manifest cleanup is reliable on incremental builds. The cost is a cheap no-op (one
-item transform, one `Exists` check) when no reference is tagged, which is the common case for
-most consumers of the package. A tagged folder mod pays one copy of its build output and assets
+the stale-manifest cleanup is reliable on incremental builds. The cost is a cheap no-op (a few
+item transforms and `Exists` checks, no file glob) when no reference is a folder mod, which is
+the common case for most consumers of the package. A tagged folder mod pays one copy of its build output and assets
 per build for the same reason.
 
 The target is gated on `'$(TargetFramework)' != ''` so it only runs on the inner per-TFM
