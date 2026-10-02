@@ -250,15 +250,108 @@ builds. The order comes from the CI steps, not from the project split: each fixt
 as its own step, ahead of the verifier that reads it. See [[CI Recipes]] for the sequence.
 
 From 0.15.1, when the engine loaded a different build of a mod than the one Atlas staged, the
-boot fails with a clear error instead of running silently against the wrong build. The
-project split above is still what keeps a suite from tripping it.
+boot fails with a clear error instead of running silently against the wrong build. The project
+split above is still what keeps a suite from tripping it.
+
+### The second build the engine refuses
+
+The same trap has a second shape, with no `ProjectReference` at all: two builds staged from two
+folders in one test run. The first build the process loads is the only one it can bind, so the
+engine refuses the second with `Could not load file or assembly '<name>, Version=...'. Assembly
+with same name is already loaded`, logs it as an error, and boots on without the mod. Until
+0.16.0 that boot was green and the scenario failed on whatever the mod's absence caused, with
+nothing pointing at the cause (measured on 1.21.7, 1.22.3 and 1.22.7).
+
+Since 0.16.0 Atlas reads that error: a staged mod the engine left out, whose dll the engine
+reported as refused for an assembly of the same name already loaded under another build, fails
+the boot with an `AtlasSetupException` naming the staged file (the path you gave), the assembly
+already loaded (its path and MVID) and this page. Only that refusal is treated so. A staged mod
+that is absent for any other reason (a dll with no `ModSystem`, a dependency dll staged on its
+own, see above) boots as before, and its own error stays in `World.BootDiagnostics`; see
+[[Boot Diagnostics]].
+
+### Two builds in one project, with `atlas run --parallel`
+
+The runtime binds one copy per assembly identity per *process*, not per test project. Two classes
+that stage two builds of the same mod can therefore share a project when they run in different
+processes, and `atlas run <dll> --parallel` starts one worker process per class (see [[CLI]]):
+each class binds the build it staged.
+
+The layout is the project split's, minus the split. Build both, reference neither as an
+assembly: a referenced build lands next to the test assembly and wins the binding for any staged
+file of that identity. A released zip or folder needs no project at all, since it is staged by
+path.
+
+```xml
+<ItemGroup>
+  <ProjectReference Include="../MyMod.Release/MyMod.Release.csproj"
+                    ReferenceOutputAssembly="false" OutputItemType="ReleaseBuild" />
+  <ProjectReference Include="../MyMod/MyMod.csproj"
+                    ReferenceOutputAssembly="false" OutputItemType="DevBuild" />
+</ItemGroup>
+
+<Target Name="CopyModBuilds" AfterTargets="Build">
+  <Copy SourceFiles="@(ReleaseBuild)" DestinationFolder="$(OutDir)build-release" />
+  <Copy SourceFiles="@(DevBuild)" DestinationFolder="$(OutDir)build-dev" />
+</Target>
+```
+
+```csharp
+[AtlasWorld(Mods = ["build-release/MyMod.dll"], ExcludeAssemblyMods = true)]
+public class ReleaseBuildScenarios : AtlasScenarioBase { /* ... */ }
+
+[AtlasWorld(Mods = ["build-dev/MyMod.dll"], ExcludeAssemblyMods = true)]
+public class DevBuildScenarios : AtlasScenarioBase { /* ... */ }
+```
+
+```sh
+atlas run bin/Release/net10.0/MyMod.Compat.dll --parallel
+```
+
+`ExcludeAssemblyMods = true` keeps whatever the assembly stages for every class (an
+`[assembly: AtlasMods]` path, a tagged reference) out of these two hosts, so the only copy of the
+identity a host sees is its own. A mod project tagged `AtlasMod=true` is that reference: leave
+the tag off here.
+
+Measured on 1.21.7, 1.22.3 and 1.22.7 with two classes staging the two builds of one fixture mod
+(Atlas's own `tests/Atlas.TwoBuilds.Scenarios`, which its engine suite runs in both modes to keep
+this recipe true):
+
+- `atlas run <dll> --parallel 2` passes both classes, each running its own build.
+- `--parallel 1` passes both too (one worker, still one process per class), so a one-core runner
+  works.
+- `atlas run <dll>` without `--parallel` runs every class in one process: the first class passes
+  and the second fails with the refusal error above.
+- `atlas fixture <dll> --scenario <name> --out <file>`, the builder step of a version-compat
+  suite (see [[CI Recipes]]), runs its one scenario in its own process, so one project can write
+  the world of each build.
+
+The limits:
+
+- It needs the CLI. A plain `dotnet test` runs every class of an assembly in one process, so it
+  still collides, and xUnit v2 does not fix the class order, so which class loses varies from run
+  to run. Since 0.16.0 the loser fails with the refusal error instead of a missing mod; before it,
+  a suite that happened to run the right class first passed by luck.
+- A class that boots more than one host (`FreshWorld`, a degraded `RollbackWorld`,
+  `RestartWorld`) stays on its own build: booting the same build again at another path loads
+  fine, since only a different build of the identity is refused.
+- Never a `ProjectReference` to either build with `ReferenceOutputAssembly` on; see above.
+
+### The staged-mod line
 
 The check also says what it did, one line per staged mod on stderr at each boot:
-`[Atlas] staged mod '<id>': verified (MVID ...)` when it compared the staged dll with the
-assembly the engine bound, or `skipped, ...` with the reason: not a code mod, a source mod the
-engine compiles itself, or no staged dll named like the bound assembly. Source-only and
-content-only mods have no dll to compare, so for them the check does nothing, and the line says
-so.
+`[Atlas] staged mod '<id>' for <ScenarioClass>: verified (MVID ..., loaded from '<path>')` when
+it compared the staged dll with the assembly the engine bound, or `skipped, ...` with the reason:
+not a code mod, a source mod the engine compiles itself, or no staged dll named like the bound
+assembly. Source-only and content-only mods have no dll to compare, so for them the check does
+nothing, and the line says so.
+
+Since 0.16.0 the line names the scenario class whose boot it is, the same fully qualified name
+the isolation summary line uses, and a verified line gives the path of the assembly the engine
+bound. With the default layout that is the copy a `ProjectReference` put next to the test
+assembly, not the staged copy of it, which is what tells a run that bound the build you meant
+from one that did not. A host that no class owns, such as one booted by a test of Atlas itself,
+prints the line without the class.
 
 The line names each mod by the modid in its `modinfo.json`, not by its file or folder name, and
 a plain `dotnet test` run does not show stderr: pass `--logger "console;verbosity=detailed"` or

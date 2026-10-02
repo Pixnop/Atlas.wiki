@@ -29,6 +29,36 @@ load rather than a problem with any mod. Each entry has:
 | `Message` | The formatted text (format arguments substituted), with a leading `"[name] "` prefix stripped whenever there was one and no timestamp or level, so it is close to but not exactly the `server-main.log` line. |
 | `AssetPath` | The asset the message appears to be about (e.g. `"mymod:blocktypes/broken.json"` or `"mymod:brokenblock"`), when the message names one; `null` otherwise. Best effort: a message naming more than one asset (a recipe naming both its output and its missing ingredient) only gets the first one, so lean on `Message` for the full text when `AssetPath` alone is not enough. |
 
+## What a failing scenario shows
+
+Since 0.16.0. A mod's boot error used to be invisible from the scenario it broke: the log sat in
+the scratch directory, and nothing in the failure pointed at it. When a scenario fails, its
+output now ends with where the engine's log is and the `Error` and `Fatal` entries recorded since
+the host booted:
+
+```
+[Atlas] server log: /tmp/atlas/6d0b8145a85c443ea3a2f1d007583bc4/Logs/server-main.log
+[Atlas] 4 error(s) logged by the engine since the boot:
+  Error [unknown] Syntax error in json file 'mymod:blocktypes/broken.json': Failed deserializing broken.json: ...
+  Error [unknown] Exception: Could not convert string to double: very hard indeed. Path 'resistance'.
+  ...
+```
+
+The entries are the ones `World.BootDiagnostics` holds, so the same `Source` rules apply. At most
+five are listed, the first line of each message only (never its stack) and cut at 200
+characters, then `and N more, see the log`. A host that logged no error gets the log line alone.
+A passing scenario prints nothing. The host is shared by a class, so an error an earlier
+scenario of the class caused is listed too.
+
+It rides the scenario's own output, the channel the isolation report uses: the "Standard Output
+Messages" section of a failure in `dotnet test`'s console logger, the per-test output of the TRX,
+the IDE's output pane and `atlas run`. The scratch directory behind the path is kept because the
+class failed; see [[Troubleshooting]].
+
+One boot failure needs no strict mode and no scenario to read the list: a staged mod the engine
+refused to load because another build of its assembly was already loaded fails the boot with an
+error of its own, built from these entries (see [[Mod Staging]]).
+
 ## Failing the boot outright
 
 Reading the list is opt-in by nature: nothing fails unless a scenario asserts on it. To fail a

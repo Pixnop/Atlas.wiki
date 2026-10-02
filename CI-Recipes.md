@@ -220,8 +220,10 @@ jobs:
 - **Version-compat suites**: testing two builds of the same mod against each other (a fixture
   world saved by one build, loaded by the other) needs one test project per staged build,
   never a `ProjectReference` to one build while staging another in the same process (see
-  [[Mod Staging]] for why). Build each fixture with `atlas fixture` as its own step, ahead of
-  the verifier that boots it:
+  [[Mod Staging]] for why), or one project run with `atlas run --parallel`, which gives each
+  class a process of its own (the recipe is on that page, and a plain `dotnet test` still
+  collides). Build each fixture with `atlas fixture` as its own step, ahead of the verifier that
+  boots it:
 
   ```sh
   dotnet tool install -g Pixnop.Atlas.Cli

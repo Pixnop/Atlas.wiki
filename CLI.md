@@ -90,6 +90,11 @@ class as they free up. Results stream back over the worker protocol and print li
 test; the final summary adds per-class wall clocks and the measured speedup versus the sum
 of class times (what running the classes back to back would have cost).
 
+**One process per class.** Because every class gets a process of its own, `--parallel` is also
+the way to run two builds of one mod identity in one test project: the runtime binds one copy of
+an assembly identity per process, so each class binds the build it staged. See "Two builds in one
+project" in [[Mod Staging]]. `--parallel 1` keeps that isolation with one worker at a time.
+
 **Default N.** Without an explicit count, N is `min(cores / 2, class count)`, always at
 least 1. Half the cores because each embedded server wants roughly two cores before workers
 start slowing each other down; capped at the class count because a worker without a class

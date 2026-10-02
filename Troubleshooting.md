@@ -6,9 +6,10 @@ Every embedded server works in its own scratch data directory, holding the world
 staged mods and the server's own logs. It is created under the system temp path as
 `<temp>/atlas/<guid>`, one per host, and the file worth opening first is
 `<temp>/atlas/<guid>/Logs/server-main.log` (so `/tmp/atlas/<guid>/Logs/server-main.log` on
-Linux). Atlas names the directory in its failure messages. Everything Atlas cannot observe
-from outside lives in that log: the engine's stop reason, the failing thread's stack, the mod
-loader's own report.
+Linux). Atlas names the directory in its failure messages, and since 0.16.0 a failed scenario's
+own output gives the log's path and lists the Error entries the engine logged since the boot (see
+[[Boot Diagnostics]]). Everything Atlas cannot observe from outside lives in that log: the
+engine's stop reason, the failing thread's stack, the mod loader's own report.
 
 Since 0.9.1 the directory is swept when the host is released, but only when nothing argues for
 keeping it: no scenario of the owning class failed, the host did not crash, and its game thread
