@@ -666,7 +666,8 @@ Assert.True(result.Ok, result.Message);
 
 | Member | Notes |
 |---|---|
-| `Ok` | Whether the command completed successfully. |
+| `Ok` | Whether the command completed with `Success`. False for any other status, including a legacy command that ran (see below). |
+| `Status` | Since 0.16.0. The engine's final `EnumCommandStatus` for the command, the same value as `Raw.Status`: `Success`, `Error` (the handler or a precondition such as a missing privilege refused it; `Raw.ErrorCode` says which), `NoSuchCommand` or `UnknownLegacy`. Never `Deferred`. |
 | `Message` | The status message, already resolved through the game's localization. Failures without an engine message (e.g. an unknown command) get a synthesized one, so `Assert.True(result.Ok, result.Message)` always names the failure. |
 | `Raw` | The engine's raw `TextCommandResult`: `ErrorCode`, `Data`, the unresolved message and its parameters. |
 
@@ -675,8 +676,14 @@ Behavior worth knowing:
 - The command text must include the leading slash; a slashless command throws
   `ArgumentException` (the engine's dispatch strips the first character unconditionally, so it
   would otherwise be silently misparsed).
-- An **unknown command does not throw**: it completes with `Ok = false` and
-  `Raw.ErrorCode == "nosuchcommand"`, so scenarios can assert on intentional failures.
+- An **unknown command does not throw**: it completes with `Ok = false`,
+  `Status == EnumCommandStatus.NoSuchCommand` and `Raw.ErrorCode == "nosuchcommand"`, so
+  scenarios can assert on intentional failures, and tell a mistyped name from a command that ran
+  and was refused (`Status == EnumCommandStatus.Error`).
+- A command registered through the engine's **legacy `RegisterCommand` overloads** runs its
+  handler and then reports `UnknownLegacy`, whatever the handler did. `Ok` is therefore false for
+  it even though it ran; `Status` is how to tell that case apart from a refusal. `Ok` means
+  `Status == Success` and nothing else.
 - Commands whose argument parsing goes async (e.g. player lookups) complete on a later tick;
   the returned task follows them to their final result. The engine reports such a command as
   `Deferred` first and calls back again once the handler has run; only that final callback
