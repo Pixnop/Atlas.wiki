@@ -47,7 +47,8 @@ full attribute and API reference, [[Troubleshooting]] for when something does no
 - **Boot checks and server cost**: [[Boot Diagnostics]] asserts a mod booted clean;
   [[Measuring Server Cost]] profiles a scenario's server-side cost with `MeasureTicks`.
 - **Client-side assertions**: [[Client-Side Testing]], what the server sent a test player
-  (highlights, particles, packets, chat), with no client process.
+  (highlights, particles, packets, chat, entity arrivals, player data, player groups), with no
+  client process.
 - **Staging mods**: [[Mod Staging]], folder/zip/dll staging, `AtlasMods` and the `AtlasMod`
   MSBuild sugar.
 - **CLI and CI**: [[CLI]], the `atlas` tool, filtering, parallel execution, world fixtures and

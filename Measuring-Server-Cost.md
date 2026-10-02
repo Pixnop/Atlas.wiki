@@ -61,6 +61,14 @@ background assets build). Busy time is read at whole-millisecond resolution, so 
 pass commonly reads as 0ms; that is the documented ceiling of the technique, not a bug. Prefer
 comparing medians or p95s across repeated windows over trusting one window's numbers alone.
 
+Each joined test player adds a tick listener that only takes its packets out of the connection's
+receive buffer (see [[Client-Side Testing]]). It runs inside the server pass, so it is inside the
+window and is not excluded: measured at about 1 microsecond and under 0.25 KB per pass for three
+players on 1.21.7 and 1.22.3, below `BusyTime`'s millisecond resolution, with no change in the
+median, the p95 or `AllocatedBytes` beyond noise. A read on `player.Client` made inside the
+window (in an `Until` predicate, say) decodes on the game thread and counts in
+`AllocatedBytes`, as it always did.
+
 ## CI performance baselines
 
 `MeasureTicks` can back a CI performance-baseline gate, the way a benchmark-baseline JSON plus

@@ -142,6 +142,7 @@ game thread.
 | `ExecuteCommand(command)` | Action | `await`; runs a server command as the console and returns a `CommandResult`. See Command results below. |
 | `Ticks(count)` | Time | `await`; waits for `count` server ticks. |
 | `Until(predicate, timeoutTicks = 600)` | Time | `await`; polls `predicate` once per tick, throws `ScenarioTimeoutException` on timeout. |
+| `CurrentTick` | Time | Since 0.16.0. The number of ticks counted on this world's host: the unit of `Ticks` and `Until`, and of the `Tick` on the entity, player-data and group records of `Client`. Restarts at 0 on a new host. See [[Client-Side Testing]]. |
 | `EntitySimulationTicks` | Time | Monotonic count of the embedded server's real entity-simulation ticks. See The tick contract below. |
 | `BootDiagnostics` | Query | Since 0.14.0. Every engine log entry at `Warning` level or above since the boot started. See [[Boot Diagnostics]]. |
 | `MeasureTicks(count)` | Time | Since 0.14.0. `await`; runs `count` ticks while measuring game-thread busy time, wall time and allocations. See [[Measuring Server Cost]]. |
@@ -179,6 +180,10 @@ back except the server itself.
 - `await World.Until(predicate, timeoutTicks = 600)`: polls `predicate` once per tick until it
   returns true, or throws `ScenarioTimeoutException` (carrying the number of ticks waited)
   once `timeoutTicks` elapses.
+- `World.CurrentTick` (since 0.16.0): the number of harness ticks counted so far on this world's
+  host, the unit `Ticks` and `Until` count in and the `Tick` that observation records carry. It
+  belongs to the host, so it restarts at 0 when a new host boots (`FreshWorld`, `RestartWorld`,
+  or a rollback that had to recycle the host).
 - `World.EntitySimulationTicks`: a monotonic counter of the embedded server's real
   entity-simulation ticks. Read it before and after a stretch of `Ticks(n)` and the delta is
   the exact number of entity-simulation ticks the server ran, so an entity-tick-frequency
@@ -758,7 +763,7 @@ public async Task Player_can_receive_and_carry_an_item()
 | `TeleportTo(pos)` | Action | Dimension-aware: calls `EntityPlayer.ChangeDimension` first if `pos.dimension` differs from the player's current dimension, since the engine's own `TeleportTo`/`TeleportToDouble` never read a `BlockPos`'s dimension (the same gotcha `SpawnEntity` works around). |
 | `Say(message)` | Action | `await`; sends a chat line the way a real client's chat box does, so a `/command` runs through the server's normal chat path with this player behind it and its reply lands in `Client.ChatLines()`. See [[Client-Side Testing]]. |
 | `ExecuteCommand(command)` | Action | `await`; runs a server command with this player as caller (real role and privileges, position and entity, not the console) and returns a `CommandResult`, skipping the network round trip `Say` takes. See Command results above and [[Client-Side Testing]]. |
-| `Client` | Query | `IClientObservations`: the subset of what the server sent this player that Atlas decodes (block highlights, particles, mod-channel packets, chat lines), with no client process; every other packet is dropped. See [[Client-Side Testing]]. |
+| `Client` | Query | `IClientObservations`: the subset of what the server sent this player that Atlas decodes (block highlights, particles, mod-channel packets, chat lines, and since 0.16 entity arrivals, player data and player-group listings), with no client process; every other packet is dropped. See [[Client-Side Testing]]. |
 
 `IWorldSession.StatsOf(entity)` returns the same `IEntityStats` view for **any** entity, not just
 players - e.g. a creature spawned via `SpawnEntity`:

@@ -3,12 +3,14 @@
 Since 0.12.0, the client side of a mod is assertable with no client process. A test player
 joined with `IWorldSession.JoinPlayer` rides the same in-memory dummy connection the game's own
 singleplayer client uses, and that connection receives every packet a real client would; nothing
-renders them, so the bytes wait in the connection's receive buffer. `ITestPlayer.Client` drains
-that buffer through the engine's own reader (`DummyTcpNetClient.ReadMessage()`), decodes each
-packet with the engine's own serializer and keeps the highlight, particle, mod-channel and chat
-ones, so a scenario reads block highlights, particles,
-mod-channel packets and chat lines exactly as a client would have received them, and
-`ITestPlayer.Say` sends chat the way a real client's chat box does. What this does not cover:
+renders them, so the bytes wait in the connection's receive buffer. Atlas takes them out of that
+buffer through the engine's own reader (`DummyTcpNetClient.ReadMessage()`) on every server pass,
+stamping each with the tick it arrived in, and `ITestPlayer.Client` decodes them with the engine's
+own serializer when a scenario reads. It keeps the highlight, particle, mod-channel, chat,
+entity, player-data and player-group ones, so a scenario reads block highlights, particles,
+mod-channel packets, chat lines, the entities the server sent and the player-groups listing
+exactly as a client would have received them, and `ITestPlayer.Say` sends chat the way a real
+client's chat box does. What this does not cover:
 nothing renders, so there is no window, no GPU, and no dialog or hotkey to assert on. That is a
 deliberate limit, not an oversight: Atlas runs no real client process at all, and the
 [feasibility spike](https://github.com/Pixnop/Atlas/blob/main/docs/specs/2026-07-17-client-side-testing.md)
@@ -41,9 +43,10 @@ public async Task Overlay_Should_HighlightHotBlocks_When_PlayerStandsNearOne()
 ## The surface
 
 `ITestPlayer.Client` is an `IClientObservations`: the subset of what the server sent that Atlas
-decodes (highlights, particles, mod-channel packets, chat lines); every other packet is dropped.
-Every member runs on the game thread, like the rest of `ITestPlayer`, and every read first drains
-and decodes whatever arrived since the previous read, then answers.
+decodes (highlights, particles, mod-channel packets, chat lines, and since 0.16 entity arrivals,
+player world data and player-group listings); every other packet is dropped. Every member runs on
+the game thread, like the rest of `ITestPlayer`, and every read first decodes whatever arrived
+since the previous read, then answers.
 
 | Member | Returns | Notes |
 |---|---|---|
@@ -52,7 +55,18 @@ and decodes whatever arrived since the previous read, then answers.
 | `Packets<T>(string channel)` | `IReadOnlyList<T>` | Every message of type `T` the server sent on the mod network channel `channel`, oldest first, deserialized with the same protobuf serializer the engine uses for channel messages, since the join or the last clear. Channel and message ids are resolved through the server's own channel registry. Throws `ArgumentException` naming what the mod's server side must register when the channel or the type is unknown (before it reads anything, so a call that throws drains nothing). |
 | `Chat()` | `IReadOnlyList<ReceivedChatLine>` | Every chat line the server sent to the player (`SendMessage`, group broadcasts, join announcements, command replies), oldest first, with its chat type and group id. **Cumulative**: everything since the join or the last `Clear()`, not since the last read. |
 | `ChatLines()` | `IReadOnlyList<string>` | A projection of `Chat()` onto just the message text, same order, same clearing semantics. |
-| `Clear()` | `void` | Forgets everything captured so far, undecoded packets included; the next reads only reflect what the server sends from now on. It empties the receive buffer the way a read does: a raw reader that peeks at that buffer never sees what was pending before the call, and a position it saved earlier now points past packets arriving later. Attach such a reader after the last `Clear()` or read. |
+| `EntityArrivals()` | `IReadOnlyList<ReceivedEntity>` | Since 0.16. Every entity the server sent to the player, oldest first: one record per entity entry of every packet that carries entities, over three wire paths, duplicates kept. Each record has the entity id and type, the path, and the `Tick` and `Sequence` it arrived at. See [Which entities a client received](#which-entities-a-client-received). |
+| `HasReceivedEntity(long entityId)` | `bool` | Since 0.16. Whether any of those records is for that entity: the union of the three paths. The member to assert with. |
+| `PlayerData()` | `IReadOnlyList<ReceivedPlayerData>` | Since 0.16. Every player world-data packet the server sent, oldest first: the identity block for each other player, for the player itself (`IsSelf`), and the engine's "player left" broadcast (`IsDeparture`). |
+| `HasReceivedPlayerData(string playerUid)` | `bool` | Since 0.16. Whether a record for that uid was captured, departures excluded. |
+| `GroupListings()` | `IReadOnlyList<ReceivedGroupListing>` | Since 0.16. Every full player-groups listing, oldest first. One is sent on every join, so the first listing of a player is an empty positive control. A client replaces what it knows with a listing, so only a listing proves a group was dropped. |
+| `GroupUpdates()` | `IReadOnlyList<ReceivedGroupUpdate>` | Since 0.16. Every single-group update: a group created, an invitation or acceptance, a rename. A client only adds or replaces a group on one. |
+| `Clear()` | `void` | Forgets everything captured so far, parked undecoded packets included; the next reads only reflect what the server sends from now on. `Sequence` keeps counting across it. |
+
+`World.CurrentTick` (since 0.16) is the unit of the `Tick` on the new records: the harness tick
+count, the same one `World.Ticks` and `World.Until` count in. It belongs to the host and
+restarts at 0 when a new host boots (`RestartWorld`, `FreshWorld`, or a rollback that had to
+recycle the host).
 
 Only the TCP stream is captured: messages sent over a UDP mod channel (`RegisterUdpChannel`)
 and the engine's own UDP traffic (entity positions) are not observed.
@@ -128,6 +142,38 @@ Assert.Contains(first.Client.Chat(), line => line.Type == EnumChatType.JoinLeave
 `GroupId` is the chat group the line was sent to (`GlobalConstants.GeneralChatGroup` for a
 broadcast to everyone, a player group's own id for a group message).
 
+The 0.16 records, all in `Atlas.Api`, with no engine packet type in them (a consumer only needs
+`VintagestoryAPI.dll`):
+
+| Record | Fields |
+|---|---|
+| `ReceivedEntity` | `EntityId`, `EntityType` (the short form `Entity.Code.ToShortString()` reads: `"chicken-rooster"`, `"mymod:thing"`), `Path` (`EntityArrivalPath`: `TrackedRange` = packet 33, `Spawn` = 34, `JoinList` = 40), `Tick`, `Sequence` |
+| `ReceivedPlayerData` | `PlayerUid`, `PlayerName` (empty on the partial packets a player gets about itself early in its join), `EntityId`, `ClientId`, `GameMode`, `IsDeparture` (client id -99), `IsSelf` (the uid is the receiving player's own), `Tick`, `Sequence` |
+| `ReceivedPlayerGroup` | `Uid` (the same number space as `ReceivedChatLine.GroupId`), `Name`, `OwnerUid`, `Membership` (`EnumPlayerGroupMemberShip`) |
+| `ReceivedGroupListing` | `Tick`, `Sequence`, `Groups` (the listing's groups in the server's order, read-only) |
+| `ReceivedGroupUpdate` | `Tick`, `Sequence`, `Group` |
+
+Chat history, inventories, privileges and the rest of those packets' bodies are not kept.
+
+### `Tick` and `Sequence`
+
+`Tick` is the value of `World.CurrentTick` during the pass whose drain found the packet in the
+player's receive buffer, or at the read when a read found it first. It is an arrival stamp, exact
+to one pass, not a send stamp: a packet the server sent at tick T carries T or T + 1.
+
+- It carries **T + 1** when the scenario sent it between two passes (which is where scenario code
+  runs), or when a tick listener registered after Atlas's sent it, or the engine's main-thread
+  task queue did.
+- It carries **T** when a listener registered earlier sent it (an `Until` predicate included), or
+  when the scenario read before the next pass.
+
+`Sequence` is the position in the total order the player received everything in, across every
+kind of packet, starting at 0 at the join and never reset by `Clear()` or a rollback restore.
+Order by `Sequence` and use `Tick` for windows: `Tick` never decreases as `Sequence` grows, but
+every packet of a pass shares it. The records of one packet (an entity batch) share its `Sequence`
+and keep the packet's own order. The four older kinds (highlights, particles, mod-channel packets,
+chat lines) carry neither.
+
 ### `Color` versus `Rgba`
 
 Both records expose the raw packed `Color` and a decoded `Rgba` (`R`, `G`, `B`, `A`, 0 to 255
@@ -148,19 +194,22 @@ channels the client would draw, so the mismatch shows up in the test.
 
 ### Clearing rules
 
-- `Clear()` is explicit and forgets everything captured so far. It empties the connection's
-  receive buffer the way a read does, so a raw reader that peeks at that buffer never sees what
-  was pending before the call, and a position it saved earlier now points past packets arriving
-  later. Attach such a reader after the last `Clear()` or read.
+- `Clear()` is explicit and forgets everything captured so far, the packets taken out of the
+  buffer but not yet decoded included (they are dropped without being decoded, so a `Clear()`
+  never throws). `Sequence` keeps counting.
 - A `RollbackWorld` restore clears the observations: the world state rewound, so anything
-  captured before the rewind would mislead. It does exactly what `Clear()` does, buffer included. Atlas hooks the same `atlas:rollback:restored`
-  event-bus moment a cooperating mod uses to resync its own in-memory state (after the SaveGame
-  restore, before any chunk column reloads); whatever the engine re-sends after the restore is
-  captured normally. Players joined before the snapshot survive the restore with their
-  `ITestPlayer` and its `Client` intact.
+  captured before the rewind would mislead. It does exactly what `Clear()` does. Atlas hooks the
+  same `atlas:rollback:restored` event-bus moment a cooperating mod uses to resync its own
+  in-memory state (after the SaveGame restore, before any chunk column reloads); whatever the
+  server sends after the restore is captured normally, and on 1.22.3 that is the restored
+  player's own player data and nothing else: **the entities and the group listings are not sent
+  again**. Players joined before the snapshot survive the restore with their `ITestPlayer` and
+  its `Client` intact.
 - A `FreshWorld` recycle boots a new host, so `JoinPlayer` returns new players with empty
   observations; nothing carries over by construction.
-- A kicked player's observations stay readable (what it received before the kick).
+- A player that left or was kicked keeps what it received, readable and frozen: nothing changes
+  its observations afterwards, a later restore included. A player the restore itself removes is
+  cleared by that restore like the others, then frozen.
 
 ## `Say`: speaking as the player
 
@@ -256,6 +305,83 @@ for a scenario to name them:
   captured and rebuilt, with its own values.
 - **TCP channels only.** A UDP channel (`RegisterUdpChannel`) is not captured.
 
+## Which entities a client received
+
+`EntityArrivals()` and `HasReceivedEntity(id)` exist to answer one question, "did this player's
+client ever get that entity", and the answer is only trustworthy if you know where entities
+reach a client. Measured on 1.20.12, 1.21.7, 1.22.3 and 1.22.7:
+
+| Path | Packet | What it carries | Version notes |
+|---|---|---|---|
+| `TrackedRange` | 33, one entity | An existing entity entering the client's tracked range, a player returning into range, and the observer's own entity. For a player entity it comes after that player's `PlayerData` record | Same on every version. Arrives **1 to 6 passes** after a spawn and **7 to 31 passes** after a return into range, never in the pass the entity became visible |
+| `Spawn` | 34, a batch | Fresh spawns, queued per client | A vanilla bug in the engine's spawn queue (`PhysicsManager.PrepareEntitySpawns`) makes it reach only the **first third of the connected clients**; the others get the same entity as 33. For a player entity it comes before that player's `PlayerData` record |
+| `JoinList` | 40, a list | On 1.22.x, the joining player's own entity, sent to him. On 1.21.x and 1.20.x, also the entity of every player already connected, sent to the joiner, and an existing player's entity re-sent to the others when somebody joins | **Differs by version.** On 1.21.x and 1.20.x it reaches an observer with no range or spawn event at all |
+
+No entity travels in a chunk packet on 1.21.x and 1.22.x. On 1.20.x the chunk packet can carry
+entities, none was seen, and Atlas does not decode them.
+
+Three things follow, and they are why `Path` is a diagnostic and `HasReceivedEntity` is the
+member to assert with:
+
+- **Assert on the union.** Which path serves which client is the engine's business, and packet 34
+  skips two thirds of the clients: an observer that never saw a 34 is normal, and the same entity
+  arrives as a 33 a few passes later.
+- **Duplicates are real.** An entity can arrive as 33 and 34 in the same pass, and a player's own
+  entity arrives twice, as 40 at the join and as 33 a few passes later. Count records only if you
+  mean to.
+- **The order between a player's `PlayerData` record and his entity is not stable.** It differs
+  by path (first on 33, after the entity on 34). Do not assert on it.
+
+### Asserting that a client never received an entity
+
+An absence assertion ("the observer never receives the hidden player's entity until he
+unvanishes") is easy to get wrong in a way that passes. The recipe:
+
+1. **Wait long enough.** At least **31 passes** after the entity could have been sent: the spawn
+   or the return into range. A wait of a few ticks proves nothing, because the tracked-range path
+   is that slow.
+2. **Keep a positive control.** The same assertion must flip to "received" when the condition
+   lifts (the player unvanishes, the observer teleports into range), and the scenario must
+   check that it does. Without it, an observer that was never listening looks identical to one
+   that was.
+3. **Use the union of the paths.** `HasReceivedEntity`, not a filter on `Path`.
+4. **Not right after a rollback.** A `RollbackWorld` restore empties the stores, and the server
+   does not send the entities again: "never received" checked just after a restore holds for the
+   wrong reason. Capture the baseline after the restore, or `Clear()` and provoke a fresh send.
+
+The engine E2E suite exercises exactly this shape with a creature that spawns out of range:
+
+```csharp
+ITestPlayer observer  = await World.JoinPlayer("Observer");
+ITestPlayer neighbour = await World.JoinPlayer("Neighbour");
+
+// The neighbour goes far away and a chicken spawns next to him, out of the observer's range.
+BlockPos far = World.Spawn.Offset(700, 0, 0);
+await neighbour.TeleportTo(far);
+Entity chicken = World.SpawnEntity("game:chicken-rooster", far.Offset(2, 1, 2));
+
+// The control, first: the neighbour is in range, so the chicken must reach him. This proves the
+// machinery was listening the whole time.
+await World.Until(() => neighbour.Client.HasReceivedEntity(chicken.EntityId));
+
+await World.Ticks(60);                                  // more than the slowest measured arrival, 31 passes
+Assert.False(observer.Client.HasReceivedEntity(chicken.EntityId));
+
+// The condition lifts: the observer goes into range, and the same entity must now arrive.
+await observer.TeleportTo(far.Offset(-2, 0, -2));
+await World.Until(() => observer.Client.HasReceivedEntity(chicken.EntityId));
+```
+
+For a hidden player the shape is the same: he must be hidden before anything could have reached
+the observer (join the observer first, hide the player, then bring him into range), the wait
+covers the slowest path, and the check that he arrives once the mod shows him again is the
+control.
+
+The same shape serves the player-groups listing: `GroupListings()` always has a first, empty
+entry from the join to use as the control, `GroupUpdates()` shows a group being added, and the
+next `GroupListings()` entry is what proves a group was dropped (a client replaces its groups
+with a listing and only adds or replaces on an update).
+
 ## Usage notes
 
 **`Particles()` is a history, `Highlights(slot)` is current state.** Every spawn the player
@@ -264,15 +390,15 @@ between phases of a scenario. `Highlights(slot)` only ever holds the last packet
 because that is all a client holds: a mod that re-sends the slot every tick shows one list, not
 an accumulation, and a mod that sends an empty highlight to clear the slot shows an empty list.
 
-**Each read drains, so timing after a read measures nothing.** The send enqueues the packet in
-the receive buffer synchronously, so a server call followed by a read on the same tick drains
-and sees it, as long as the engine actually sent it (Atlas captures nothing at send time: it
-decodes at the read). Putting `World.Ticks(n)` or a `World.Until` between the send and the read
-buys nothing on the observation side; the only reason to wait is for the server itself to send
-the packet in the first place (a mod that reacts on its next tick listener, a periodic
-broadcast, the particle gate below). And once a read has drained
-the connection, a second read a few ticks later sees the same lists plus whatever arrived in
-between, never a "settled" version of the first.
+**The send is synchronous, so waiting on the observation side buys nothing.** The send enqueues
+the packet in the receive buffer at once, so a server call followed by a read on the same tick
+decodes and sees it, as long as the engine actually sent it. Putting `World.Ticks(n)` or a
+`World.Until` between the send and the read changes what the `Tick` stamp of a new record says
+(see [`Tick` and `Sequence`](#tick-and-sequence)), not whether the packet is there; the only
+reason to wait is for the server itself to send the packet in the first place (a mod that
+reacts on its next tick listener, a periodic broadcast, the particle gate below, the engine's
+own entity paths above). And a second read a few ticks later sees the same lists plus whatever
+arrived in between, never a "settled" version of the first.
 
 **Reads are cumulative, not incremental.** `Chat()`, `ChatLines()`, `Particles()` and
 `Packets<T>` return everything captured since the join or the last `Clear()`, not since the last
@@ -280,36 +406,35 @@ read, and `Highlights(slot)` keeps each slot's latest state the same way. A scen
 a window calls `Clear()` first, acts, then reads. The join itself sends chat lines (the welcome
 notification, join announcements), so the first read after `JoinPlayer` already has them.
 
-**The drain is exclusive, and it drops what it does not keep.** Every member of `Client`,
-`Clear()` included, dequeues everything pending on the connection through
-`DummyTcpNetClient.ReadMessage()` and keeps only highlight, particle, mod-channel and chat
-messages. Every other server packet (entity spawns, player groups, and the rest) is decoded and
-dropped. A second reader of that buffer, such as a helper that peeks at it by reflection, only
-sees what arrived after the last read of `player.Client` (any member, `Clear()` included), and
-any position or count it saved before that read is stale: the queue shrank, so the saved value
-points past packets arriving later and skips them. An assertion there that a packet is absent
-then passes for the wrong reason. A scenario that has to prove a packet never arrived needs a
-positive control, a case where the same packet is known to arrive, and should check that the
-control passes. Reading entity spawns and the player-group listing through `Client` is tracked
-in [#172](https://github.com/Pixnop/Atlas/issues/172).
+**The drain is exclusive: a side reader of the receive buffer sees nothing.** Since 0.16 a
+tick listener per test player empties the connection's receive buffer
+(`DummyTcpNetClient.ReadMessage()`) on every server pass, whether or not a scenario reads
+`player.Client`, and it is the only consumer. A helper that peeks at that buffer by reflection
+finds it empty every time, so an assertion there that a packet is absent passes for the wrong
+reason, and its positive control, a case where the packet is known to arrive, fails at once.
+That is on purpose: before 0.16 the same helper saw packets only until a `Client` read came
+first, and a position or count it saved before that read was stale afterwards, so the same
+assertion passed or failed depending on the order of two reads. Move such a helper to the
+observations: `EntityArrivals()` and `HasReceivedEntity` for entity spawns, `PlayerData()`,
+`GroupListings()` and `GroupUpdates()` for the player and group packets, `Chat()` and
+`Packets<T>` for the rest. Every packet kind they do not cover is still decoded and dropped.
 
-A suite that has to keep a raw reader until those observations exist reads in this order: the
-raw peek first, `player.Client` last, and the peek attached (its position saved) after the last
-`Clear()` or read, so it starts from a buffer that has just been emptied. `RawPending` below
-stands for the suite's own reflection helper, a snapshot of the receive queue that dequeues
-nothing:
+**A packet that fails to decode is reported once, and the ones behind it survive.** Packets are
+decoded when a scenario reads. If one cannot be decoded, the read throws a single
+`InvalidOperationException` naming the packet id, its `Tick` and its `Sequence`, with the
+original exception inside, after decoding everything else. The failed packet is dropped, so the
+next read succeeds.
 
-```csharp
-player.Client.Clear();                              // or any read: the buffer is empty from here
-int from = RawPending(player).Count;                // attach: save the position after the last Clear or read
-await ExerciseTheMod(player);                       // the server sends
-var raw = RawPending(player).Skip(from).ToList();   // peek first: every packet since the attach, of any kind
-var chat = player.Client.ChatLines();               // read last: drains, and drops what it does not keep
-// the read emptied the buffer again: attach anew (from = Count) before the next phase
-```
+**Undecoded packets are kept until a read or a `Clear()`.** There is no cap, as there was none
+on the engine's own queue: a join leaves about 2 MB parked, and a window of 300 passes with three
+players streaming chunks about 5 to 6 MB. A long scenario that streams a lot to a player and
+never reads it should call `Clear()` from time to time.
 
-Peeking after `player.Client` has been read in the same phase would see an empty buffer, and a
-`from` saved before that read would skip the packets that arrive next.
+**`MeasureTicks` includes the drain.** The listener runs inside the server pass, so it is inside
+a `MeasureTicks` window: it only dequeues, measured at about 1 microsecond and under 0.25 KB per
+pass for three players on 1.21.7 and 1.22.3, below the millisecond resolution of `BusyTime`. A
+`Client` read made inside the window (in an `Until` predicate, say) decodes on the game thread and
+counts in `AllocatedBytes`, as it always did.
 
 **Particles only flow once the player's chunk streams.** The engine only sends a spawn to
 playing clients that were already sent the chunk at the spawn position, and chunk streaming to
