@@ -140,6 +140,19 @@ arrives, and restore prints nothing to say so.
 later, which fails restore cleanly instead of silently (see the NU1202 entry above). See
 [[Getting Started]].
 
+## NU1102 "Unable to find package ... Nearest version: <a release candidate>" right after a release
+
+For a few minutes after a version is published, NuGet's registration index can lag behind the
+package files, and a restore that reads a warm HTTP cache still sees the previous version list:
+it asks for the new version and is told the nearest one is the last release candidate. It was
+seen right after 0.16.0 went out. Restore once without the HTTP cache:
+
+```bash
+dotnet restore --no-http-cache
+```
+
+If it still fails, the index has not caught up yet; wait a few minutes and try again.
+
 ## NU1107 / NU1608 version conflict for xunit.extensibility.core
 
 **Symptom**, on `dotnet add package Pixnop.Atlas.XUnit`, with an older SDK template's xUnit
