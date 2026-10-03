@@ -156,6 +156,22 @@ Atlas boots a fresh headless server per test class (superflat world, creative pl
 fixed seed by default), pumps it on a dedicated game thread, runs your scenario on that
 thread, then tears it down.
 
+Set `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT` to `30000` (milliseconds) in the environment of
+`dotnet test`, in your shell profile or the CI job, so that a green run leaves nothing behind in
+the temp folder:
+
+```sh
+VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=30000 dotnet test
+```
+
+Without it, vstest kills the test host 100 ms after the last test, releasing the last class's
+server takes about 0.9 s, and that class's scratch directory (a megabyte or more, under
+`<temp>/atlas`, so `/tmp/atlas` on Linux) stays behind: one per test project per run, and they
+add up. With it, vstest waits for the host to exit. That costs about 0.5 to 0.9 s per test
+project, once, at the end of the run. It has to be an environment variable, since vstest reads it
+in its own process: a `.runsettings` `EnvironmentVariables` entry only reaches the test host and
+does not work. `atlas run` does not need it. The measurements are in [[Troubleshooting]].
+
 See [[Writing Scenarios]] for the full attribute reference and authoring rules, [[CLI]] to
 run the compiled assembly without VSTest (including multi-process parallel execution), and
 [[Troubleshooting]] if something does not work as expected.

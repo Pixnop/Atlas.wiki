@@ -46,6 +46,14 @@ without, which agrees with the 0.9 s above. It is per test project, not per clas
 earlier classes are released between classes whether the variable is set or not, so a suite of
 many classes in one project pays it once.
 
+The variable has to reach vstest itself, which is why it goes in the environment of the
+`dotnet test` command. Measured with a one-class project on 1.22.3 and .NET SDK 10.0.111: 11 runs
+without the variable each left a directory, and 11 runs with it in the shell left none. Passing
+it as `dotnet test -e VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=30000` left none in 3 runs. A
+`.runsettings` file with the same value under `EnvironmentVariables` left a directory in each of
+3 runs, as if nothing were set. The wall time of the whole `dotnet test` was 9.7 s with the
+variable against 9.1 s without (medians of the 11 runs), so the wait cost about 0.6 s.
+
 `atlas run`, `atlas run --parallel` and `atlas fixture` exit through the normal path and do not
 need the variable: from 0.16.0 the workers of a parallel run and the `fixture` command sweep the
 host they harvested when they exit, a failed class keeping its directory as before.
