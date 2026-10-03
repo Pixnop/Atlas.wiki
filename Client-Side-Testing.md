@@ -539,7 +539,10 @@ it means for a scenario:
   packet: the queued entities that client tracks. So the packet has no ids (6 bytes, and no
   record) for a client that tracked none of them, and 6 bytes of header plus 6 per entity id for
   one that did: 12 bytes for one entity, 30 for four, measured on 1.21.7 and 1.22.3 (an id is a
-  varint, so a large one costs more). Despawns of the same flush share the packet. The tracking
+  varint, so a large one costs more). Despawns of the same flush share the packet. On 1.22 the
+  flush is held back, for up to 15 of those updates (1.5 s), while a batch of entity spawns is still
+  being sent, so wait for the packet and not for a fixed number of ticks (read in the decompiled
+  1.22.3, 1.22.4 and 1.22.7; 1.21.7 has no hold-back). The tracking
   pass sends a client that tracked the entity a packet of its own for the ids it no longer
   finds in range, never empty. So one despawn pass parks, for a client that tracked the entity,
   usually two packets with its id (12 bytes each for one entity), and for a client that did
