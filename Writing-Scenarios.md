@@ -1115,6 +1115,66 @@ A `WalkTo` that moves the player through the server's own collision path, and so
 [#169](https://github.com/Pixnop/Atlas/issues/169). Until it ships, a collision-triggered
 block cannot be exercised through Atlas alone.
 
+### Dropped items near a test player
+
+A joined test player picks up dropped items like any other player, and it does so while the
+scenario waits. A scenario that counts drops (what a block gave, what a creature dropped, what a
+mod spawned) loses them to a player standing next to the spot. Stratum met it with a player
+1.58 blocks from some dropped stones: the engine's pickup radius is 1.5, and a dropped item moves
+a little before it rests.
+
+What the engine does, read in the decompiled 1.21.7 and 1.22.7 and measured on 1.22.3 with one
+player standing still:
+
+- **The radius.** The player's `collectitems` behavior takes an item entity within 1.5 blocks of
+  the player on X and Z, and within 1.5 blocks vertically of the middle of the body (about 0.9
+  blocks above the feet for the default player). Items that rested within 1.5 blocks were taken
+  and items that rested at 1.55 or more were not.
+- **The delay.** On 1.22 a dropped item is collectable at once, unless a player dropped it, in
+  which case it is after one second. On 1.21.7 every item entity is collectable one second after
+  it spawns (measured: not before about 30 ticks).
+- **The drift.** An item spawned without a velocity gets a small random one and slides before it
+  rests. In the measurements an item placed 1.6 blocks away ended between 1.1 and 2.4 blocks
+  away, and one placed 3 blocks away ended as near as 2.07. What counts is where the item is
+  once it can be collected, not where it spawned.
+- **The game mode.** Only spectator stops it. The default test player is in creative (the
+  default play style is `creativebuilding`) and picked items up like a survival player, in every
+  run on 1.22.3 and 1.22.7.
+- **The collect mode.** `IServerPlayer.ItemCollectMode` is the setting a real client sends from
+  its options. At `1` the behavior skips the player unless `Entity.Controls.Sneak` is set. A
+  test player sends no setting, so it stays at `0`, and its `Controls.Sneak` is false.
+
+What a scenario that counts drops should do, in the order to try:
+
+1. **Keep the player away.** Teleport it at least 3 blocks from where the drops will rest, and
+   further when the mod gives them a velocity. Check the distance once the drops have settled,
+   not at the spawn.
+2. **Or turn the pickup off for that player**, which leaves it where it is. Put the setting back
+   afterwards, since the player outlives the scenario in a shared class world:
+
+   ```csharp
+   ITestPlayer player = await World.JoinPlayer("Counter");
+   player.Player.ItemCollectMode = 1;   // collect only while sneaking; a test player never sneaks
+   try
+   {
+       // spawn or provoke the drops, wait, count them
+   }
+   finally
+   {
+       player.Player.ItemCollectMode = 0;
+   }
+   ```
+
+   With the mode at `1`, items 1.0 to 1.5 blocks from the player stayed on the ground on 1.21.7,
+   1.22.3 and 1.22.7, and items within reach were taken once `player.Entity.Controls.Sneak` was
+   true.
+3. **Spectator mode also works** (`await player.ExecuteCommand("/gamemode spectator")`), but it
+   makes the player a spectator for everything else the engine does with it.
+
+An item that was picked up is in the player's inventory and no longer an entity, so a count of
+item entities alone under-reports when the player did collect some. A `JoinPlayer` option that
+turns pickup off is planned and is not in 0.16.0.
+
 ### Kicks and IsConnected
 
 `ITestPlayer.IsConnected` is the first-class "was the player dropped by the server" signal:
