@@ -279,15 +279,16 @@ own, see above) boots as before, and its own error stays in `World.BootDiagnosti
 ### The libraries beside a folder mod
 
 A folder or zip mod usually ships libraries next to its dll: a `Shared.dll` the mod references,
-say. The engine picks one dll as the mod's code, the one with the `ModSystem`, and the libraries
-bind through the runtime when the mod first uses them, which looks in the test assembly's own
-folder before it looks in the staged one. A stale `Shared.dll` in the staged folder, with a fresh
-one next to the test assembly, therefore passed unseen up to 0.16.0: the mod's own line read
-`verified` while the process ran the other library.
+say. The engine picks one dll as the mod's code, the one with the `ModSystem`, and loads every
+other dll at the root of the folder or zip as well, when it loads the mod, whether the mod uses it
+or not. The engine asks for the staged file, and the runtime hands back the copy of that name
+that sits next to the test assembly, if there is one. A stale `Shared.dll` in the staged folder,
+with a fresh one next to the test assembly, therefore passed unseen up to 0.16.0: the mod's own
+line read `verified` while the process ran the other library.
 
 Since 0.16.1, once the mod's own dll has verified, every other dll at the root of the folder or
-zip is compared, by module version id, with the assembly of its name the process holds when the
-world is ready, and each one gets a line of its own:
+zip is compared, by module version id, with the assembly of its name the process holds, and each
+one gets a line of its own, a library the mod never uses included:
 
 ```
 [Atlas] staged mod 'nimbus' for My.Scenarios.PlayerScenarios: dependency 'Nimbus.Shared' verified (MVID ..., loaded from '<path>')
@@ -297,13 +298,24 @@ A different build fails the boot with an `AtlasSetupException` that names the st
 path you gave), the path the process loaded and both ids. The cure is the one above: stage the
 build output the test project itself references, not a copy from an earlier build.
 
-Two kinds of library are not compared, and neither is a failure. A library the process has not
-loaded by the time the world is ready is bound lazily, and Atlas loads nothing to check it, so its
-line says `dependency '<name>' skipped, not loaded when the world was ready`. A library the game
-ships itself, meaning an assembly of that name in the install's root or `Lib` folder or in the
-.NET runtime's folder, is skipped without a line: the game binds its own copy before it looks in
-any mod folder, in the real game too, so your copy of it was never the one that ran (a mod built
-without `Private=false` on its game references ships copies of them, and a stale one is harmless).
+Two kinds of library are not compared, and neither is a failure. A library the process does not
+hold at that point is a fallback, not the outcome for an unused library, since the engine loads
+those too: Atlas loads nothing to check it, so its line says
+`dependency '<name>' skipped, not loaded when the world was ready`. A library the game ships
+itself, meaning an assembly of that name in the install's root or `Lib` folder or in the .NET
+runtime's folder, is skipped without a line: the game binds its own copy before it looks in any
+mod folder, in the real game too, so your copy of it was never the one that ran (a mod built
+without `Private=false` on its game references ships copies of them, and a stale one is harmless
+for the libraries in those folders). The three game mods in the install's `Mods` folder
+(`VSEssentials`, `VSSurvivalMod`, `VSCreativeMod`) are not in that list: a mod that ships another
+build of one than the process holds (the copy in the test bin, say) fails the boot like any other
+library, and in the real game such a mod meets the engine's same-name refusal.
+
+A library only the mod ships (not the game's, not the test project's) is verified against the
+staged file itself, so a suite with a folder mod that ships many of them prints one line each at
+every boot, with the earlier-boot note after the first class. Only the prefix of the line and
+`verified (MVID ..., loaded from` are stable: the earlier-boot note goes inside the closing
+parenthesis, so match on those and not on the end of the line.
 
 ### Two builds in one project, with `atlas run --parallel`
 
@@ -394,8 +406,8 @@ be deleted by then. Since 0.16.1 the line says so, ending
 `verified (MVID ..., loaded from '<path>', bound by an earlier boot of this process, so that path may be gone)`.
 The prefix and the word `verified` are the same as before, so a script that reads the line still
 matches. A copy next to the test assembly, the usual layout, and a copy in the boot's own scratch
-folder get no note. A folder or zip mod's libraries add a `dependency '<name>' verified` or
-`dependency '<name>' skipped` line each, described above.
+folder get no note. A folder or zip mod's libraries add a `dependency '<name>' verified` line each
+(`skipped` only for the fallback described above), with the same note when it applies.
 
 The line names each mod by the modid in its `modinfo.json`, not by its file or folder name. Under
 `dotnet test` it shows in two places only, neither of them the default console: with
