@@ -96,8 +96,8 @@ so an existing class's boot behavior does not change until it opts in.
 
 ### What a failed boot does to the rest of the class
 
-Since 0.16.1 the class boots once. The first scenario to run sees the
-`AtlasBootDiagnosticsException`; every later scenario of the class fails at once with a
+Since 0.16.1 a class whose first boot fails is not booted again. The scenario that ran that boot
+sees the `AtlasBootDiagnosticsException`; every later scenario of the class fails at once with a
 `ServerCrashedException` that says the class did not boot and repeats the same failure (the boot's
 exception is its inner exception), without booting the server again. Before 0.16.1 each scenario
 booted the server again and failed again: one unallowed entry in a class of eight scenarios cost
