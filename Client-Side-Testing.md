@@ -527,9 +527,9 @@ Assert.True(witness.Client.KnowsEntity(id));      // the control: only the obser
 What the engine does, measured on 1.21.7 and 1.22.3 and read in the decompiled engine, and what
 it means for a scenario:
 
-- **A despawn is reported by two senders, so do not count records and do not assert on the
-  reason.** The despawn queue reports it to every client that tracks the entity 1 to 4 passes
-  after, with the entity's own reason (`Death` when it has none, so a despawn asked for with
+- **On the engine's despawn path, a despawn is reported by two senders, so do not count records
+  and do not assert on the reason.** The despawn queue reports it to every client that tracks the
+  entity 1 to 4 passes after, with the entity's own reason (`Death` when it has none, so a despawn asked for with
   another reason reads `Death`), then the tracking pass reports it again as `OutOfRange` up to 7
   passes after, because the despawned id is still in the client's tracked set. Sometimes only the
   second one arrives, and on 1.21.7 a probe of four despawns in one pass got only the first.
@@ -560,10 +560,18 @@ it means for a scenario:
   not about the dimension.
 - **A player who disconnects** departs for the clients that track his entity, and every client
   also gets the `PlayerData()` departure, which says the player left, not that an entity is gone.
-- **A fork that hides an entity from one client** (Stratum's `/vanish`) sends the same packet,
-  with the reason it chose, in the pass of the hide: that is how a hide in the middle of a session
-  becomes assertable. A hide that happened before the observer ever saw the entity is an absence
-  of arrivals, not a departure: use the absence recipe above.
+- **A fork that hides an entity from one client** (Stratum's `/vanish`) sends its own packet 36,
+  and that packet is the whole departure. Stratum builds the despawn itself: one packet lists the
+  entities hidden in that pass, with the reason `Unload` (not `Death`, not `OutOfRange`), and it
+  is stamped at the tick the command returns, so `KnowsEntity` is already false at the first poll
+  of a `World.Until`. The entity has not despawned on the server, so the engine's despawn queue is
+  not involved, and the fork takes the id out of the client's tracked set, so the tracking pass
+  has nothing left to report. The second packet with the reason `OutOfRange` belongs to the
+  engine's despawn path only: after a Stratum hide none followed within 60 passes. Expect one
+  record per hidden entity and the fork's reason, and assert on the entity and on `KnowsEntity`
+  as above. That is how a hide in the middle of a session becomes assertable. A hide that
+  happened before the observer ever saw the entity is an absence of arrivals, not a departure:
+  use the absence recipe above.
 - **After a `RollbackWorld` restore** the stores are empty, then the server despawns what the
   restore removed, a few passes later: a departure with no arrival to pair it with. Do not pair
   them; ask `KnowsEntity`. The same "never received" caveat as for arrivals applies right after the
