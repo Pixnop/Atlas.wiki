@@ -793,7 +793,7 @@ stay isolated to it) is out of scope here: it requires a dimension-creating mod,
 validated when a real consumer (Manifold) adopts this surface.
 
 Two engine behaviors to know when a scenario puts a player in a custom dimension, both found by
-Chart's probe on 0.16.0-rc.2 (the second also read in the engine):
+Chart's probe while it tested 0.16.0 (the second also read in the engine):
 
 - **The engine's ring follows the player's coordinates, not their dimension.** While a player
   stands in a custom dimension, the ring of chunk columns the engine requests and loads around

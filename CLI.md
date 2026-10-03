@@ -23,8 +23,9 @@ atlas stage bin/Debug/net10.0                                # pre-stage the eng
 atlas --version                                              # print the tool version
 ```
 
-`dotnet tool update -g Pixnop.Atlas.Cli --version <stable>` refuses to go down from a release
-candidate ("lower than existing"). To go back, run `dotnet tool uninstall -g Pixnop.Atlas.Cli`
+`dotnet tool update -g Pixnop.Atlas.Cli` takes a 0.16.0 release candidate up to 0.16.0, the
+higher version. Going down to an older stable is refused from any release candidate
+("lower than existing"), whatever `--version` names: run `dotnet tool uninstall -g Pixnop.Atlas.Cli`
 and install again.
 
 `dotnet tool install -g` puts `atlas` in `~/.dotnet/tools`, which is not on the `PATH` of
