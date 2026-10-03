@@ -69,6 +69,52 @@ resolution of `BusyTime`, with no change in its median, its p95 or `AllocatedByt
 A read on `player.Client` made inside the window (in an `Until` predicate, say) decodes on the game
 thread and counts in `AllocatedBytes`, as it always did.
 
+## Allocation per pass
+
+`AllocatedBytes` is one total for the window. When the question is whether a pass allocates at
+all (a mod that should not, a regression of a few KB, one pass that spikes), a tick listener
+gives a figure per pass, from the same counter:
+
+```csharp
+const int Passes = 300;
+List<long> perPass = new(Passes + 8);          // sized up front, so the listener allocates nothing itself
+long last = GC.GetAllocatedBytesForCurrentThread();
+long id = World.Api.Event.RegisterGameTickListener(_ =>
+{
+    long now = GC.GetAllocatedBytesForCurrentThread();
+    perPass.Add(now - last);
+    last = now;
+}, 1);
+
+await World.Ticks(Passes);
+World.Api.Event.UnregisterGameTickListener(id);
+
+long[] bytes = perPass.Skip(1).ToArray();      // the first sample starts at the registration, not at a pass
+long median = bytes.OrderBy(b => b).ElementAt(bytes.Length / 2);
+Assert.True(median < MyBound, $"the median pass allocated {median} bytes");   // MyBound: measure your scene first
+```
+
+The listener runs on the game thread, once per server pass, which is also the thread the scenario
+body runs on. That is what makes `GC.GetAllocatedBytesForCurrentThread` the right counter, the
+one `MeasureTicks` reads: it counts what the game thread allocated, to the byte, and nothing
+that chunk generation or the network threads did. Checked by recording the thread inside such a
+listener: every call over a 100 pass window ran on the thread named `atlas-game`, the thread of
+the scenario body, on 1.21.7, 1.22.3 and 1.22.7. A sample is the gap between two firings, so it
+holds one whole pass with every other listener's work in it, and any scenario code that ran
+between the two (none while a `Ticks` waits, but an `Until` predicate runs inside the pass and
+counts). The mean of the samples agreed with `AllocatedBytes / Passes` from `MeasureTicks` over a
+separate window of the same boot, within 2.5 percent on every boot checked (9.40 KB against
+9.42 KB on one boot of 1.22.3).
+
+What a pass allocates is a property of the engine, the boot and the scene, so measure it before
+you set a bound. In a flat world with one joined player and no mod, the median pass allocated
+7.4 to 8.5 KB over four boots of 1.22.3, 7.3 KB on 1.22.7 and 38.7 to 40.1 KB on 1.21.7. Within
+one boot idle passes repeat to the byte (the same value on 119 to 137 of 298 passes), but the
+repeated value moved by about 1 KB from one boot to the next. Single passes well above the median
+turn up too (41.9 KB against 8.4 KB on 1.22.3, 73.5 KB against 40.1 KB on 1.21.7). Assert on the
+median or a percentile with a margin of a few KB, or compare two windows of one boot, and do not
+assert on the maximum.
+
 ## CI performance baselines
 
 `MeasureTicks` can back a CI performance-baseline gate, the way a benchmark-baseline JSON plus
