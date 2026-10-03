@@ -264,6 +264,87 @@ full measured contract (decompiles across 1.20.12, 1.21.7 and 1.22.3 plus the St
 instrumented live runs) is written up in
 [docs/specs/2026-07-14-tick-contract.md](https://github.com/Pixnop/Atlas/blob/main/docs/specs/2026-07-14-tick-contract.md).
 
+### Counting
+
+**Count the work, do not only check that nothing failed.** A server that dropped work quietly
+still answers commands and keeps ticking, so "no exception, server still up" passes on it. A
+count does not.
+
+For entity ticking the engine gives you the number to compare with. `World.EntitySimulationTicks`
+counts the entity-simulation passes the server ran, and a behavior that counts its own
+`OnGameTick` calls on an entity nothing throttles sees one per pass, so over a window the two
+deltas are equal:
+
+```csharp
+internal sealed class TickCounter : EntityBehavior
+{
+    public int Ticks;
+
+    public TickCounter(Entity entity) : base(entity) { }
+
+    public override void OnGameTick(float deltaTime) => Ticks++;
+
+    public override string PropertyName() => "mymod:tickcounter";
+}
+
+[AtlasScenario]
+public async Task Entity_Should_TickOncePerSimulationTick_When_NothingThrottlesIt()
+{
+    ITestPlayer player = await World.JoinPlayer("Anchor");
+    Entity dummy = World.SpawnEntity("game:strawdummy", player.Position.Offset(3, 1, 0));
+    TickCounter counter = new(dummy);
+    dummy.SidedProperties.Behaviors.Add(counter);
+    await World.Ticks(60);                      // let it settle before the window opens
+
+    int before = counter.Ticks;
+    long simBefore = World.EntitySimulationTicks;
+    await World.Ticks(150);
+
+    long simDelta = World.EntitySimulationTicks - simBefore;
+    long entityDelta = counter.Ticks - before;
+    Assert.True(simDelta > 0, "no entity-simulation ticks elapsed");
+    Assert.True(entityDelta == simDelta, $"{entityDelta} entity ticks vs {simDelta} sim ticks");
+}
+```
+
+This ran as written on 1.21.7, 1.22.3 and 1.22.7, 150 against 150 each time. Its usings are
+`Atlas.Api` (for `Offset`), `Vintagestory.API.Common` (`EntityBehavior`) and
+`Vintagestory.API.Common.Entities` (`Entity`).
+
+The assertion is an equality on purpose, because a looser bound passes on the failure it exists
+to catch. In Stratum a race on a cached player list threw on the game thread and aborted one
+whole entity-simulation pass: no entity ticked in it and no tick listener ran. The engine logged
+the exception and carried on, so a check that the server was still up would have passed. The
+probe read 149 entity ticks against 150 simulation ticks, and a bound of "at least 140 of the
+150" would have let that through.
+
+The equality needs an entity the engine ticks on every pass. A fork that throttles entity ticks
+by distance breaks it for one far from every player, which is why the tick contract above says to
+anchor such a probe to the player's own position. The same shape fits any other count with an
+exact expected value, such as the messages a mod sent on its channel against the sends it made.
+
+**When the right count depends on timing, wait for it against a wide bound and do not pin a
+rate.** A floor like "at least 20 events in 300 ticks" holds on the machine it was tuned on and
+fails on a slower CI runner. A tick is one server pass, and what the server does in a pass is not
+fixed: a listener on a millisecond interval fires by the wall clock, at most once per pass (the
+engine compares the elapsed milliseconds with the interval), work handed to a background thread
+lands whenever that thread gets the CPU, and random-tick sampling stacks several rate factors
+of its own. Stratum's random tick scenarios first asserted a conversion rate and found it flaky on
+slow CI runners, where those stacked factors can slow the sampling several-fold. They now wait
+for one conversion inside a long bound:
+
+```csharp
+// CountConverted: a helper of your own that counts the blocks the mod has changed.
+await World.Until(() => CountConverted(platform) > 0, timeoutTicks: 2400);
+```
+
+The negative case gets an exact zero after a fixed window, next to a positive control that shows
+the machinery was running (the same shape as the absence recipe in [[Client-Side Testing]]). The
+wide bound costs nothing on a fast machine, since `Until` returns on the tick the count is
+reached, and only a failing scenario pays for all of it. Raise `TimeoutMs` with it: 2,400 ticks
+is about 80 seconds at the default pacing, and the watchdog defaults to 60 seconds (see Long
+scenarios below).
+
 ### Long scenarios
 
 A scenario that waits for in-game minutes (a cooldown, a decay cycle, a soak) has to deal with
@@ -1120,4 +1201,5 @@ same rule applies to whatever you do through `Api`.
   single game thread. Per-tick wall-clock timing inside a single `Process()` call is not
   bit-exact (it depends on `Config.TickTime` and per-system update intervals), so "wait N
   ticks" is reliable but "exactly N engine ticks of subsystem X fired in this window" is not
-  guaranteed.
+  guaranteed. For the entity simulation, `World.EntitySimulationTicks` gives the exact count (see
+  Counting above).
