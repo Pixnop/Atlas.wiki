@@ -70,7 +70,7 @@ since the previous read, then answers.
 | `GroupUpdates()` | `IReadOnlyList<ReceivedGroupUpdate>` | Since 0.16. Every single-group update: a group created, an invitation or acceptance, a rename. A client only adds or replaces a group on one. |
 | `UnreadPackets` | `int` | Since 0.16. How many packets of the decoded kinds the player holds that no read has decoded yet: parked by the per-pass drain, waiting for a read or a `Clear()`. Reading it drains nothing, decodes nothing and allocates nothing. Zero after a read, a `Clear()` or a restore, and zero right after `JoinPlayer` too: the join's own packets are counted a pass or two later (see [A scenario that never reads](#usage-notes)). The better proxy for the memory a player holds. |
 | `UnreadBytes` | `long` | Since 0.16. The serialized size, in bytes, of those same packets as the server sent them, and nothing else: the memory they occupy is larger (see [A scenario that never reads](#usage-notes)). |
-| `Clear()` | `void` | Forgets everything captured so far, parked undecoded packets included; the next reads only reflect what the server sends from now on. `Sequence` keeps counting across it. `KnowsEntity` is the one answer it leaves alone. |
+| `Clear()` | `void` | Forgets everything captured so far, parked undecoded packets included; the next reads only reflect what the server sends from now on. `Sequence` keeps counting across it. **`KnowsEntity` is not reset by it**, unlike every other store on this interface (see [Clearing rules](#clearing-rules)). |
 
 `World.CurrentTick` (since 0.16) is the unit of the `Tick` on the new records: the harness tick
 count, the same one `World.Ticks` and `World.Until` count in. It belongs to the host and
@@ -206,10 +206,14 @@ channels the client would draw, so the mismatch shows up in the test.
 
 - `Clear()` is explicit and forgets everything captured so far, the packets taken out of the
   buffer but not yet decoded included (they are dropped without being read, so a `Clear()` never
-  throws). `Sequence` keeps counting. The one thing it keeps is `KnowsEntity`, which is the
-  client's present state and not a capture: the entity packets that `Clear()` drops are applied to
-  it first, so a `Clear()` before the event under test cannot make an entity the client holds look
-  unknown.
+  throws). `Sequence` keeps counting. **`KnowsEntity` is not reset by `Clear()`, unlike every other
+  store.** It is the client's present state and not a capture, so `Clear()` applies the entity
+  packets it drops to it first and leaves the answers as they stand: a `Clear()` before the event
+  under test cannot make an entity the client holds look unknown. Nothing resets it. It changes
+  only when the server tells the client about an entity, an arrival adding it and a departure
+  removing it, and a new player starts with none. Right after a `Clear()`, `HasReceivedEntity(id)`
+  is false for an entity the client still holds while `KnowsEntity(id)` is true, and a wait for
+  `!KnowsEntity(id)` on such an entity ends only on a real departure.
 - A `RollbackWorld` restore clears the observations: the world state rewound, so anything
   captured before the rewind would mislead. It does exactly what `Clear()` does. Atlas hooks the
   same `atlas:rollback:restored` event-bus moment a cooperating mod uses to resync its own
@@ -589,7 +593,8 @@ arrived in between, never a "settled" version of the first.
 **Reads are cumulative, not incremental.** `Chat()`, `ChatLines()`, `Particles()` and
 `Packets<T>` return everything captured since the join or the last `Clear()`, not since the last
 read, and `Highlights(slot)` keeps each slot's latest state the same way. A scenario that wants
-a window calls `Clear()` first, acts, then reads. The join itself sends chat lines (the welcome
+a window calls `Clear()` first, acts, then reads. `KnowsEntity` is the one answer that does not
+start over with the window. The join itself sends chat lines (the welcome
 notification, join announcements), so the first read after `JoinPlayer` already has them.
 
 **`SaveNow()` announces itself in the chat.** The engine broadcasts "Saving game world...." to
