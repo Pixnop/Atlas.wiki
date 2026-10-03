@@ -459,8 +459,9 @@ the 60-second default is too small, not that the server is stuck: raise `Timeout
 scenarios in [[Writing Scenarios]]. The exception's message says so: it gives the value in force
 and names `TimeoutMs` on `[AtlasScenario]` and `[AtlasTheory]`. `World.Until` keeps its own bound
 in ticks (`timeoutTicks`, 600 by default, about 20 seconds) whatever `TimeoutMs` says, so a scenario
-that waits on a long `Until` fails with `Until predicate still false after 600 ticks` long
-before its watchdog.
+that waits on a long `Until` fails with `Until predicate still false after 600 ticks (timeoutTicks
+is 600; pass a larger value to wait longer)` long before its watchdog. The parenthesis names the
+parameter to raise; it is there from 0.16.1.
 
 The watchdog failure is reported with the time the scenario ran, about `TimeoutMs`, since 0.16.0.
 Earlier builds, the 0.16.0 pre-releases included, reported 1 ms in the console and the TRX

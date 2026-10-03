@@ -372,8 +372,10 @@ with the time the scenario ran, about `TimeoutMs`: since 0.16.0 the console and 
 run that threw, and the VSTest adapter turns 0 into 1 ms). The next scenario of the class fails
 at once through the abandoned host, which really takes no time, and reads 1 ms.
 `World.Until` has its own bound in ticks, 600 by default (about 20 seconds, a
-`ScenarioTimeoutException: Until predicate still false after 600 ticks`), which `TimeoutMs`
-does not change whatever it says: pass a larger `timeoutTicks` too.
+`ScenarioTimeoutException: Until predicate still false after 600 ticks (timeoutTicks is 600; pass a larger value to wait longer)`),
+which `TimeoutMs` does not change whatever it says: pass a larger `timeoutTicks` too. The part
+in parentheses is new in 0.16.1, and `World.WaitForPosition` gives the same message; the start of
+it, which an assertion can match, has not changed.
 
 **Expect silence.** At the default verbosity `dotnet test` prints nothing while a scenario
 runs, and nothing at all for a passing one until the summary at the end of the run. The
@@ -901,8 +903,8 @@ Assert.True(result.Ok, result.Message);
 |---|---|
 | `Ok` | Whether the command completed with `Success`. False for any other status, including a legacy command that ran (see below). |
 | `Status` | Since 0.16.0. The engine's final `EnumCommandStatus` for the command, the same value as `Raw.Status`: `Success`, `Error` (the handler or a precondition such as a missing privilege refused it; `Raw.ErrorCode` says which), `NoSuchCommand` or `UnknownLegacy`. Never `Deferred`. |
-| `Message` | The status message, already resolved through the game's localization. Failures without an engine message (e.g. an unknown command) get a synthesized one, so `Assert.True(result.Ok, result.Message)` always names the failure. |
-| `Raw` | The engine's raw `TextCommandResult`: `ErrorCode`, `Data`, the unresolved message and its parameters. |
+| `Message` | The status message, already resolved through the game's localization: the engine's own text when it gave one, Atlas's sentence when a command that did not succeed gave none, and empty for a success with no message. See "Whose text `Message` holds" below. |
+| `Raw` | The engine's raw `TextCommandResult`: `ErrorCode`, `Data`, the unresolved message (`StatusMessage`, null or empty when the engine gave none) and its parameters. |
 
 Behavior worth knowing:
 
@@ -922,6 +924,25 @@ Behavior worth knowing:
   `Deferred` first and calls back again once the handler has run; only that final callback
   completes the task, so the result is never `Deferred` (a hand-built helper that returns on the
   first callback can stop at it).
+
+**Whose text `Message` holds.** Look at `Raw.StatusMessage`. When it holds text, `Message` is that
+text resolved, for a success and for a failure alike: a handler's own message, or one the engine
+wrote itself (the `RequiresPlayer` precondition refuses a console caller with `Caller must be
+player`). When it holds none, `Message` is empty for a success, and for every other status Atlas
+writes a sentence of its own so that `Assert.True(result.Ok, result.Message)` still names the
+failure:
+
+```
+Command '/lobby' failed with status 'NoSuchCommand' and error code 'nosuchcommand'.
+```
+
+The clause about the error code is left out when the result has none. Atlas writes that sentence
+for a command nothing is registered under, for a legacy command (status `UnknownLegacy`, said to
+have failed although its handler ran), and for an `Error` the handler returned with no message.
+The sentence repeats the command line you passed, so an `Assert.Contains(...)` on `Message` can
+match it by accident; assert on `Status` and `ErrorCode` to tell a refusal from a failure, and on
+`Raw.StatusMessage` for the engine's own text. The 0.16.0 docs said `Message` is empty when the
+command produced no message, which was true only of a success; the value has not changed.
 
 This replaces the SaveGame side channel earlier versions needed for driving a fixture mod
 through commands: register a command in the fixture mod, return a `TextCommandResult` from its

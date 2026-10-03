@@ -116,7 +116,14 @@ draining. A crashed worker can fail its class, never shorten the test list.
   watchdog (`TimeoutMs`), for the day a worker wedges outside any scenario.
 - `--trx <path>` (parallel mode only): writes one aggregated VSTest-style TRX report
   covering every class, so CI artifact upload and TRX tooling keep working without
-  `dotnet test`. See [[CI Recipes]].
+  `dotnet test`. See [[CI Recipes]]. Since 0.16.1 each result carries its own `startTime` and
+  `endTime` instead of the run's: the end is when the orchestrator read the result from its
+  worker, a few milliseconds after the test ended, and the start is that moment less the test's
+  `duration`. A result the orchestrator made up (a worker that crashed or timed out) has a
+  duration of 0, so its two times are the moment it was made. The run's own span stays in
+  `Times`. A carriage return in a message is written as `&#xD;` and reads back as a carriage
+  return (it read back as a line feed before 0.16.1), and a character XML 1.0 cannot carry is
+  written as a visible `\uXXXX`, upper-case hex, as in 0.16.0.
 
 Flag combination rules: `--parallel` is incompatible with `--worker` (workers are what it
 spawns) and with `--list` (listing never spawns workers); `--worker-timeout` and `--trx`
