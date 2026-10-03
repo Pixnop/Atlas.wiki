@@ -435,6 +435,13 @@ export VINTAGE_STORY=/opt/vintagestory
   xUnit test; the class host is marked dead the same way, so remaining scenarios in the class
   fail fast with a clear message rather than cascading into opaque timeouts.
 
+Since 0.16.1, `ServerCrashedException` is also what every scenario of a class gets after the
+class's first boot failed (a strict boot diagnostics failure, a mod path that does not exist):
+the first scenario sees the boot's own exception, the others fail at once with a message that
+says the class did not boot and repeats the failure, and the boot's exception is the inner
+exception. The class is not booted again, so one boot's scratch folder is kept instead of one
+per scenario. See [[Boot Diagnostics]].
+
 Since 0.9.0, `ServerCrashedException` also covers ENGINE-initiated shutdowns. When the
 engine stops itself (its reaction to an unhandled exception in one of its own server
 threads: "Caught unhandled exception in thread '...'", stop reason "Exception during

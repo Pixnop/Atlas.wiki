@@ -57,9 +57,15 @@ Three failures print no report or only the log line, as designed:
 - The next scenario of a class whose host was abandoned after a watchdog failure prints no log
   line at all. It fails at once with `ServerCrashedException` before it reaches a host, so
   there is nothing to point at beyond the first scenario's own report.
-- A boot refused by the staging check (two mods staged under one name, a second build of an
-  assembly already loaded) leaves the scenario without a host, so it has no log line either: the
-  error itself names what to change.
+- A boot that failed before the engine wrote a log (two mods staged under one name, a mod path
+  that does not exist) leaves the scenario without a host and nothing to point at, so it has no
+  log line either: the error itself names what to change.
+
+Since 0.16.1 a class whose boot failed once the engine was running (a strict boot failure, a
+staged mod whose assembly the engine did not bind) prints the report in every one of its
+scenarios: the first, which sees the boot's own exception, and each later one, which fails at
+once with the same failure (see [Failing the boot outright](#failing-the-boot-outright)).
+Before 0.16.1 a scenario that failed in the boot had no host to ask, so it printed nothing.
 
 It rides the scenario's own output, the channel the isolation report uses: the "Standard Output
 Messages" section of a failure in `dotnet test`'s console logger, the per-test output of the TRX,
@@ -87,6 +93,36 @@ This throws `AtlasBootDiagnosticsException` at boot, before any scenario in the 
 the engine logged anything at `Warning` level or above between the start of the boot and the
 world becoming ready (the engine's tick-overload warning excepted, see above). Off by default,
 so an existing class's boot behavior does not change until it opts in.
+
+### What a failed boot does to the rest of the class
+
+Since 0.16.1 the class boots once. The first scenario to run sees the
+`AtlasBootDiagnosticsException`; every later scenario of the class fails at once with a
+`ServerCrashedException` that says the class did not boot and repeats the same failure (the boot's
+exception is its inner exception), without booting the server again. Before 0.16.1 each scenario
+booted the server again and failed again: one unallowed entry in a class of eight scenarios cost
+eight identical boots and left eight scratch folders, one per failed boot, in the temp path.
+Now one boot runs and one folder is kept.
+
+The strict failure's message ends with the boot's kept scratch folder and the engine's log in it,
+and each scenario of the class prints the same server log report a failing scenario prints (see
+[What a failing scenario shows](#what-a-failing-scenario-shows)):
+
+```
+Boot diagnostics: 2 entries at Warning level or above were logged while the world was booting (strict mode, [AtlasWorld(StrictBootDiagnostics = true)]):
+  - Error [unknown] Syntax error in json file 'mymod:blocktypes/broken.json': ...
+  - Warning [unknown] Failed resolving crafting recipe ingredient with code game:missing in Grid recipe ...
+The scratch folder is kept: /tmp/atlas/6d0b8145a85c443ea3a2f1d007583bc4
+The engine's log: /tmp/atlas/6d0b8145a85c443ea3a2f1d007583bc4/Logs/server-main.log
+```
+
+The same rule covers any boot of a class that fails, strict or not (a mod path that does not
+exist, a staged mod whose assembly the engine did not bind, an engine that dies while booting),
+but only the class's first boot: every boot of a class gets the same attributes, so a first boot
+that failed will fail again. A boot that fails after the class booted once (a `FreshWorld`
+recycle, the replacement boot of a `RestartWorld`) fails its own scenario alone, and the next
+scenario boots as before. The class stays failed for the rest of the process; a new
+`dotnet test` run starts clean.
 
 Validated by two real consumer projects with no regression: one project's full suite (30
 scenarios) on all three 0.14.0 release candidates, with strict boot diagnostics exercised

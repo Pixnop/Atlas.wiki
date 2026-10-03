@@ -132,9 +132,10 @@ back.
   - A second host requested while another request is in flight throws `AtlasSetupException`,
     naming the missing `[assembly: CollectionBehavior(DisableTestParallelization = true)]`
     declaration. The registry enforces the declaration rather than trusting it.
-  - A class marked dead (a crash, or a scenario abandoned after a watchdog timeout) never
-    gets another host, so its remaining scenarios fail fast instead of cascading into
-    timeouts. Dead classes are recorded by type, and the record outlives any host.
+  - A class marked dead (a crash, a scenario abandoned after a watchdog timeout, or, since
+    0.16.1, a first boot that failed) never gets another host, so its remaining scenarios fail
+    fast instead of cascading into timeouts or into one identical failed boot each. Dead
+    classes are recorded by type, and the record outlives any host.
   - A cached host that a later `ServerHost` boot superseded is disposed and rebooted instead
     of handed back, even for its own class: the boot's rendezvous reset severed its tick
     feed, so every tick wait on it would hang.
@@ -170,7 +171,10 @@ back.
   the crash into a timeout. Atlas's own stop paths are unaffected: they cancel the pump
   before ever calling the engine's `Stop`.
 - **Mod load failure**: the host boot fails with `AtlasSetupException`, carrying the mod
-  loader's own report, instead of a downstream timeout.
+  loader's own report, instead of a downstream timeout. Like any failure of a class's first
+  boot (a strict boot diagnostics failure included), it marks the class dead: the first
+  scenario sees the boot's exception, the others fail at once with `ServerCrashedException`
+  repeating it, and one boot's scratch folder is kept. See [[Boot Diagnostics]].
 - **Concurrent host request**: `HostRegistry.GetOrCreateAsync` throws `AtlasSetupException` if
   a second host is requested while one is already in flight, which should only happen if
   `[assembly: CollectionBehavior(DisableTestParallelization = true)]` is missing.
