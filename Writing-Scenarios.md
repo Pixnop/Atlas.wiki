@@ -27,7 +27,7 @@ Declares the world configuration a scenario class runs against. All properties a
 | `PlayStyle` | `"creativebuilding"` | Play style for the world. |
 | `Mods` | `[]` | Extra mod paths for this class, appended after the assembly-level ones (the only ones staged when `ExcludeAssemblyMods` is true). |
 | `SaveFile` | `null` | Path to a prebuilt world save (`.vcdbs`), absolute or relative to the test assembly's directory. When set, the class boots against a copy of that save instead of generating a world, and `Seed`/`WorldType`/`PlayStyle` are ignored. See World fixtures below. |
-| `StrictBootDiagnostics` | `false` | Since 0.14.0. If true, the class fails to boot, naming every offending entry, when the engine logged a `Warning`-or-above diagnostic during boot. Since 0.16.1 the class boots once: the first scenario sees the failure, the others fail at once with it. See [[Boot Diagnostics]]. |
+| `StrictBootDiagnostics` | `false` | Since 0.14.0. If true, the class fails to boot, naming every offending entry, when the engine logged a `Warning`-or-above diagnostic during boot. Since 0.16.1 a class whose first boot fails is not booted again: the first scenario sees the failure, the others fail at once with it. See [[Boot Diagnostics]]. |
 | `ExcludeAssemblyMods` | `false` | Since 0.14.0. If true, the class boots without the assembly-wide mod set (`[assembly: AtlasMods]` and MSBuild `AtlasMod` references); only its own `Mods` are staged. See [[Boot Diagnostics]]. |
 
 The defaults are deliberately fast and deterministic: superflat worldgen and a fixed seed

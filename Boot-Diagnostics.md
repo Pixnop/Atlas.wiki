@@ -50,7 +50,7 @@ characters, then `and N more, see the log`. A host that logged no error gets the
 A passing scenario prints nothing. The host is shared by a class, so an error an earlier
 scenario of the class caused is listed too.
 
-Three failures print no report or only the log line, as designed:
+Four failures print no report or only the log line, as designed:
 
 - A watchdog failure usually prints the log line alone: a scenario that simply ran too long has
   typically logged no Error.
@@ -60,6 +60,9 @@ Three failures print no report or only the log line, as designed:
 - A boot that failed before the engine wrote a log (two mods staged under one name, a mod path
   that does not exist) leaves the scenario without a host and nothing to point at, so it has no
   log line either: the error itself names what to change.
+- A boot that fails after its class already booted once (a `FreshWorld` recycle, a
+  `RestartWorld` replacement) prints no report. A strict failure's message still ends with the
+  kept folder and the path of `server-main.log`.
 
 Since 0.16.1 a class whose boot failed once the engine was running (a strict boot failure, a
 staged mod whose assembly the engine did not bind) prints the report in every one of its
