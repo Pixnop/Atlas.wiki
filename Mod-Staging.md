@@ -298,6 +298,13 @@ A different build fails the boot with an `AtlasSetupException` that names the st
 path you gave), the path the process loaded and both ids. The cure is the one above: stage the
 build output the test project itself references, not a copy from an earlier build.
 
+The check tells which build runs, not whether it is current. When the test project does not
+reference a library, the process holds no other copy of it: the staged copy is compared with
+itself and reads `verified`, with its own module version id, even when it is a stale build. The
+line still tells you which build ran, so compare its id with your build output if in doubt, and
+keep the staged folder current at the staging step (an `AtlasMod` `ProjectReference` stages the
+project's build output).
+
 Two kinds of library are not compared, and neither is a failure. A library the process does not
 hold at that point is a fallback, not the outcome for an unused library, since the engine loads
 those too: Atlas loads nothing to check it, so its line says
