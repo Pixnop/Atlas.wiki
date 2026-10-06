@@ -59,9 +59,11 @@ full attribute and API reference, [[Troubleshooting]] for when something does no
 
 ## Version and compatibility
 
-Current stable version: **v0.16.0**. It adds the entities, player data and player groups a test
-player was sent, `KnowsEntity` for what its client still holds, `SaveNow`, `AtlasMod` for folder
-mods, and the engine's logged errors in a failing scenario's output. See the
+Current stable version: **v0.16.1**, a patch on 0.16.0: a class whose first boot fails is not
+booted again, the staged-build check covers the libraries at the root of a folder mod, and
+timeouts and failures name what to change. 0.16.0 added the entities, player data and player
+groups a test player was sent, `KnowsEntity` for what its client still holds, `SaveNow`,
+`AtlasMod` for folder mods, and the engine's logged errors in a failing scenario's output. See the
 [release notes](https://github.com/Pixnop/Atlas/releases) and the
 [CHANGELOG](https://github.com/Pixnop/Atlas/blob/main/CHANGELOG.md) for the full list.
 
